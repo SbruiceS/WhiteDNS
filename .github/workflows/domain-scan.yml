@@ -37,7 +37,7 @@ jobs:
             build/metrics.prom
       - name: email on failure
         if: failure()
-        uses: dawidd6/action-send-mail@v24
+        uses: dawidd6/action-send-mail@v25
         with:
           server_address: ${{ secrets.MAIL_SERVER }}
           server_port: ${{ secrets.MAIL_PORT }}
