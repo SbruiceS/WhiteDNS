@@ -594,9 +594,23 @@ std::string run_twin_check(const std::string& live_json_path,
     if (live_qt.empty()) live_qt = {1.0};
     if (lab_qt.empty()) lab_qt = {1.0};
 
+    int64_t node_count_i = 8, link_mbps_i = 1000, host_vcpus_i = 4;
+    if (!extract_int_field(lab_raw, "node_count", node_count_i)) {
+        extract_int_field(live_raw, "node_count", node_count_i);
+    }
+    if (!extract_int_field(lab_raw, "target_link_mbps", link_mbps_i)) {
+        extract_int_field(live_raw, "target_link_mbps", link_mbps_i);
+    }
+    if (!extract_int_field(lab_raw, "host_vcpus", host_vcpus_i)) {
+        extract_int_field(live_raw, "host_vcpus", host_vcpus_i);
+    }
+    const size_t node_count = static_cast<size_t>(std::max<int64_t>(1, node_count_i));
+    const double link_mbps = static_cast<double>(std::max<int64_t>(1, link_mbps_i));
+    const size_t host_vcpus = static_cast<size_t>(std::max<int64_t>(1, host_vcpus_i));
+
     auto gate = evaluate_twin_gate(live_rtt, lab_rtt, 0.25, 10.0);
     auto fid = digital_twin_fidelity(live_rtt, lab_rtt, live_qt, lab_qt, gate.passed ? 1.0 : 0.7);
-    auto adv = advise_emulation_backend(8, 1000.0, 4);
+    auto adv = advise_emulation_backend(node_count, link_mbps, host_vcpus);
 
     if (as_json) {
         std::ostringstream o;
@@ -611,6 +625,9 @@ std::string run_twin_check(const std::string& live_json_path,
           << "  \"qtype_jsd\": " << fid.qtype_jsd << ",\n"
           << "  \"fidelity_score\": " << fid.fidelity_score << ",\n"
           << "  \"fidelity_verdict\": \"" << json_esc(fid.verdict) << "\",\n"
+          << "  \"node_count\": " << node_count << ",\n"
+          << "  \"target_link_mbps\": " << link_mbps << ",\n"
+          << "  \"host_vcpus\": " << host_vcpus << ",\n"
           << "  \"recommended_backend\": \"" << json_esc(adv.recommended_backend) << "\"\n"
           << "}\n";
         return o.str();

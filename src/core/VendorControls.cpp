@@ -30,12 +30,14 @@ void run_print_vendor_controls(const std::string& qname) {
 
     bool priv = false, spf = false, dmarc_ok = false, dmarc_none = false, caa = false;
     for (const auto& f : detect.findings) {
-        if (f.rule_id == "WDNS-PRIV-001" && f.kind == "FINDING") priv = true;
+        const bool is_issue = (f.kind == "FINDING" || f.kind == "ANOMALY");
+        if (f.rule_id == "WDNS-PRIV-001" && is_issue) priv = true;
         if (f.rule_id == "WDNS-EMAIL-001" && f.kind == "OBSERVATION") spf = true;
-        if (f.rule_id == "WDNS-EMAIL-001" && f.kind == "FINDING") spf = false;
+        if (f.rule_id == "WDNS-EMAIL-001" && is_issue) spf = false;
         if (f.rule_id == "WDNS-EMAIL-004" && f.kind == "OBSERVATION") dmarc_ok = true;
-        if (f.rule_id == "WDNS-EMAIL-004" && f.kind == "FINDING") dmarc_ok = false;
-        if (f.rule_id == "WDNS-EMAIL-005" && f.kind == "FINDING") dmarc_none = true;
+        if (f.rule_id == "WDNS-EMAIL-004" && is_issue) dmarc_ok = false;
+        // ThreatEngine emits WDNS-EMAIL-005 (without WDNS-EMAIL-004) when DMARC exists as p=none.
+        if (f.rule_id == "WDNS-EMAIL-005" && is_issue) { dmarc_ok = true; dmarc_none = true; }
         if (f.rule_id == "WDNS-EMAIL-007" && f.kind == "OBSERVATION") caa = true;
     }
 

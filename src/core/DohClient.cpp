@@ -189,6 +189,91 @@ std::string https_get(const std::string&, const std::string&) { return {}; }
 
 } // namespace
 
+std::vector<DnsRecord> parse_doh_answer_json(const std::string& body, int* status_out) {
+    std::vector<DnsRecord> out;
+    auto find_int = [&](const std::string& key) -> int {
+        auto p = body.find("\"" + key + "\"");
+        if (p == std::string::npos) return -1;
+        p = body.find(':', p);
+        if (p == std::string::npos) return -1;
+        return std::atoi(body.c_str() + p + 1);
+    };
+    if (status_out) *status_out = find_int("Status");
+
+    // Isolate the "Answer": [ ... ] section ONLY so negative-cache "Authority"
+    // SOA records and "Question" entries never leak into `answers`.
+    auto ans_key = body.find("\"Answer\"");
+    if (ans_key == std::string::npos) return out;
+    auto lb = body.find('[', ans_key);
+    if (lb == std::string::npos) return out;
+
+    int depth = 0;
+    bool in_str = false;
+    bool esc = false;
+    size_t rb = std::string::npos;
+    for (size_t i = lb; i < body.size(); ++i) {
+        char c = body[i];
+        if (in_str) {
+            if (esc) esc = false;
+            else if (c == '\\') esc = true;
+            else if (c == '"') in_str = false;
+            continue;
+        }
+        if (c == '"') { in_str = true; continue; }
+        if (c == '[') ++depth;
+        else if (c == ']') {
+            --depth;
+            if (depth == 0) {
+                rb = i;
+                break;
+            }
+        }
+    }
+    if (rb == std::string::npos || rb <= lb) return out;
+    const std::string slice = body.substr(lb + 1, rb - lb - 1);
+
+    size_t cursor = 0;
+    while (true) {
+        auto type_at = slice.find("\"type\"", cursor);
+        if (type_at == std::string::npos) break;
+        auto colon = slice.find(':', type_at);
+        if (colon == std::string::npos) break;
+        int t = std::atoi(slice.c_str() + colon + 1);
+        auto obj_end = slice.find('}', type_at);
+        if (obj_end == std::string::npos) obj_end = slice.size();
+
+        auto ttl_at = slice.find("\"TTL\"", type_at);
+        int ttl = 0;
+        if (ttl_at != std::string::npos && ttl_at < obj_end) {
+            auto tc = slice.find(':', ttl_at);
+            if (tc != std::string::npos) ttl = std::atoi(slice.c_str() + tc + 1);
+        }
+        auto data_at = slice.find("\"data\"", type_at);
+        std::string data;
+        if (data_at != std::string::npos && data_at < obj_end) {
+            auto dc = slice.find(':', data_at);
+            if (dc != std::string::npos) {
+                auto q1 = slice.find('"', dc + 1);
+                if (q1 != std::string::npos && q1 < obj_end) {
+                    for (size_t i = q1 + 1; i < slice.size(); ++i) {
+                        if (slice[i] == '\\' && i + 1 < slice.size()) {
+                            data.push_back(slice[i + 1]);
+                            ++i;
+                        } else if (slice[i] == '"') {
+                            break;
+                        } else {
+                            data.push_back(slice[i]);
+                        }
+                    }
+                }
+            }
+        }
+        if (t > 0 && !data.empty()) out.push_back(record_from_doh(t, ttl, data));
+        cursor = obj_end + 1;
+    }
+    return out;
+}
+
 DohQueryResult doh_lookup(const std::string& qname, uint16_t qtype) {
     DohQueryResult out;
     const char* type_name = "A";
@@ -216,34 +301,7 @@ DohQueryResult doh_lookup(const std::string& qname, uint16_t qtype) {
             out.error = "doh/empty";
             continue;
         }
-        auto find_int = [&](const std::string& key) -> int {
-            auto p = body.find("\"" + key + "\"");
-            if (p == std::string::npos) return -1;
-            p = body.find(':', p);
-            if (p == std::string::npos) return -1;
-            return std::atoi(body.c_str() + p + 1);
-        };
-        out.status = find_int("Status");
-        size_t cursor = 0;
-        while (true) {
-            auto type_at = body.find("\"type\"", cursor);
-            if (type_at == std::string::npos) break;
-            int t = std::atoi(body.c_str() + body.find(':', type_at) + 1);
-            auto ttl_at = body.find("\"TTL\"", type_at);
-            int ttl = 0;
-            if (ttl_at != std::string::npos && ttl_at < type_at + 120)
-                ttl = std::atoi(body.c_str() + body.find(':', ttl_at) + 1);
-            auto data_at = body.find("\"data\"", type_at);
-            std::string data;
-            if (data_at != std::string::npos && data_at < type_at + 200) {
-                auto q1 = body.find('"', body.find(':', data_at) + 1);
-                auto q2 = body.find('"', q1 + 1);
-                if (q1 != std::string::npos && q2 != std::string::npos)
-                    data = body.substr(q1 + 1, q2 - q1 - 1);
-            }
-            if (t > 0 && !data.empty()) out.records.push_back(record_from_doh(t, ttl, data));
-            cursor = type_at + 6;
-        }
+        out.records = parse_doh_answer_json(body, &out.status);
         out.ok = true;
         out.error.clear();
         if (!out.records.empty() || out.status == 0) return out;

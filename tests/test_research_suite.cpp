@@ -1,4 +1,5 @@
 #include "whitedns/FrameworkAudit.h"
+#include "whitedns/core/DohClient.h"
 #include "whitedns/core/SiemExport.h"
 
 #include <cctype>
@@ -267,11 +268,27 @@ void test_framework_audit_posture_and_workpaper() {
 
 } // namespace
 
+void test_doh_answer_excludes_authority_soa() {
+    // Negative-cache NODATA response from dns.google: contains Authority SOA ONLY (no Answer array).
+    const std::string nodata_body = R"({"Status":0,"TC":false,"RD":true,"RA":true,"AD":false,"Question":[{"name":"accure.ai.","type":43}],"Authority":[{"name":"accure.ai.","type":6,"TTL":600,"data":"ns01.domaincontrol.com. dns.jomax.net. 2026123001 28800 7200 604800 600"}]})";
+    int st = -1;
+    auto recs = parse_doh_answer_json(nodata_body, &st);
+    expect(st == 0, "doh status parsed");
+    expect(recs.empty(), "doh Authority SOA must NOT leak into Answer records");
+
+    // Positive response with Answer array + Authority SOA: only Answer record is returned.
+    const std::string pos_body = R"({"Status":0,"Question":[{"name":"accure.ai.","type":1}],"Answer":[{"name":"accure.ai.","type":1,"TTL":300,"data":"198.51.100.10"}],"Authority":[{"name":"accure.ai.","type":6,"TTL":600,"data":"ns1.example. test.example. 1 2 3 4 5"}]})";
+    auto pos_recs = parse_doh_answer_json(pos_body, &st);
+    expect(pos_recs.size() == 1, "doh Answer only returns 1 record");
+    expect(!pos_recs.empty() && pos_recs[0].type == 1 && pos_recs[0].value == "198.51.100.10", "doh Answer value preserved");
+}
+
 int main() {
     test_siem_formats();
     test_stix_and_rpz();
     test_suppression_and_sinkholes();
     test_framework_audit_posture_and_workpaper();
+    test_doh_answer_excludes_authority_soa();
 
     if (g_fails > 0) {
         std::cerr << g_fails << " failure(s)\n";

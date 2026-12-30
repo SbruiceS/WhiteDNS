@@ -966,7 +966,10 @@ TunnelWindowReport TunnelWindow::evaluate(bool passive_telemetry) const {
     const bool high_unique = (rep.unique_q_ratio >= 0.80);
     const bool high_non_ip_rr = (rep.non_ip_rr_ratio >= 0.50);
     const bool high_nxdomain = (rep.nxdomain_ratio >= 0.40);
-    const bool high_zipf_kl = (rep.mean_zipf_kl >= 1.2);
+    // Short normal labels (<= 10 bytes, e.g. "google", "portal", "www") naturally
+    // score high Zipf-KL; only count Zipf-KL when the max label is long enough to
+    // represent encoded/random payload material (arXiv:1004.4358, arXiv:2307.02614).
+    const bool high_zipf_kl = (rep.mean_zipf_kl >= 1.2 && rep.max_label_len >= 12);
     const bool long_label = (rep.max_label_len >= 40);
 
     if (high_info_rate) signals.push_back("ibhh_rate=" + format_double(rep.info_bytes_per_sec) + "B/s");
@@ -977,9 +980,10 @@ TunnelWindowReport TunnelWindow::evaluate(bool passive_telemetry) const {
     if (long_label) signals.push_back("max_label_len=" + std::to_string(rep.max_label_len));
 
     // Correlate multiple independent signals to suppress single-metric false positives
-    // (SANS §2.2, arXiv:1709.08395, arXiv:2307.02614).
-    const bool triggered = (signals.size() >= 2) &&
-                           (high_info_rate || high_unique || (long_label && high_zipf_kl));
+    // on benign browsing windows (SANS §2.2, arXiv:1709.08395, arXiv:2307.02614).
+    const bool triggered = (signals.size() >= 3) ||
+                           (long_label && (high_info_rate || high_zipf_kl || high_unique)) ||
+                           ((high_non_ip_rr || high_nxdomain) && (high_info_rate || high_unique));
     if (triggered) {
         rep.tunnel_anomaly = true;
         rep.stage = "ANOMALY";

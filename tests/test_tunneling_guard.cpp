@@ -235,6 +235,20 @@ int main() {
         assert(r_benign.unique_queries == 4);
         assert(approx(r_benign.non_ip_rr_ratio, 0.0));
         assert(approx(r_benign.nxdomain_ratio, 0.0));
+
+        // 7e. Short-label normal browsing over a short 16s window (high info_bps on short labels)
+        // must NOT false-alarm as tunneling (regression for zeek-normal.json / suricata-eve.json).
+        tw.reset();
+        const std::vector<std::string> short_normal = {
+            "www.whitedns.lab", "api.whitedns.lab", "docs.whitedns.lab", "mail.whitedns.lab",
+            "ns1.whitedns.lab", "app.whitedns.lab", "cdn.whitedns.lab", "auth.whitedns.lab"
+        };
+        for (int i = 0; i < 16; ++i) {
+            tw.observe({short_normal[static_cast<size_t>(i) % short_normal.size()],
+                        (i % 5 == 0) ? "TXT" : "A", 0, 20, static_cast<double>(i)});
+        }
+        auto r_short_norm = tw.evaluate(true);
+        assert(r_short_norm.stage == "OBSERVATION" && !r_short_norm.tunnel_anomaly);
     }
 
     std::cout << "ALL TunnelingGuard tests passed!\n";

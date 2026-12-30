@@ -1224,15 +1224,43 @@ std::string DnsKnowledgeGraph::render_gui(int64_t now_sec, const std::string& ti
     }
     out << "└──────────────────────────────────────────────────────────────────────────────┘\n\n";
 
-    out << "┌─ DIRECTED EDGES (" << edges_.size() << ") ────────────────────────────────────────────────────┐\n";
-    for (size_t i = 0; i < edges_.size(); ++i) {
-        const auto& e = edges_[i];
-        const std::string sk = e.src < nodes_.size() ? nodes_[e.src].key : std::to_string(e.src);
-        const std::string dk = e.dst < nodes_.size() ? nodes_[e.dst].key : std::to_string(e.dst);
-        out << "│ " << (i + 1) << ". " << sk
-            << " --[" << kg_edge_type_name(e.type) << "]--> " << dk
-            << "  (w=" << format_double(effective_edge_weight(e, now_sec))
-            << (e.source.empty() ? "" : (", src=" + e.source)) << ")\n";
+    // Aggregate duplicate (src, dst, edge_type) multi-relations for clean readability
+    struct EdgeAgg {
+        size_t count = 0;
+        double sum_weight = 0.0;
+        std::vector<std::string> sources;
+    };
+    std::map<std::tuple<uint32_t, uint32_t, std::string>, EdgeAgg> agg;
+    for (const auto& e : edges_) {
+        const std::string et = kg_edge_type_name(e.type);
+        auto& entry = agg[{e.src, e.dst, et}];
+        entry.count++;
+        entry.sum_weight += effective_edge_weight(e, now_sec);
+        if (!e.source.empty() &&
+            std::find(entry.sources.begin(), entry.sources.end(), e.source) == entry.sources.end()) {
+            entry.sources.push_back(e.source);
+        }
+    }
+
+    out << "┌─ DIRECTED EDGES (" << agg.size() << " unique / " << edges_.size() << " raw) ──────────────────────────────────┐\n";
+    size_t idx = 0;
+    for (const auto& kv : agg) {
+        ++idx;
+        const uint32_t src_id = std::get<0>(kv.first);
+        const uint32_t dst_id = std::get<1>(kv.first);
+        const std::string& et = std::get<2>(kv.first);
+        const auto& a = kv.second;
+        const std::string sk = src_id < nodes_.size() ? nodes_[src_id].key : std::to_string(src_id);
+        const std::string dk = dst_id < nodes_.size() ? nodes_[dst_id].key : std::to_string(dst_id);
+        std::string srcs;
+        for (size_t s = 0; s < a.sources.size(); ++s) {
+            if (s > 0) srcs += ",";
+            srcs += a.sources[s];
+        }
+        out << "│ " << idx << ". " << sk
+            << " --[" << et << (a.count > 1 ? (" x" + std::to_string(a.count)) : "") << "]--> " << dk
+            << "  (w=" << format_double(a.sum_weight)
+            << (srcs.empty() ? "" : (", src=" + srcs)) << ")\n";
     }
     out << "└──────────────────────────────────────────────────────────────────────────────┘\n";
     return out.str();
