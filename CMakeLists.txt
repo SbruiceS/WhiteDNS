@@ -161,6 +161,8 @@ endif()
 
 if(WIN32)
   target_link_libraries(whitedns PRIVATE ws2_32 winhttp)
+  target_link_libraries(whitedns_test_wire PRIVATE ws2_32)
+  target_link_libraries(whitedns_test_odoh PRIVATE ws2_32)
 endif()
 
 install(TARGETS whitedns RUNTIME DESTINATION bin)

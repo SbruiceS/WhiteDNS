@@ -22,6 +22,14 @@ These documents serve as the engineering blueprint for upgrading **WhiteDNS** (C
 | [IETF_RFC_MATRIX.md](IETF_RFC_MATRIX.md) | Core, hardening, DNSSEC, encrypted DNS, and auth/policy RFCs through 2026 (`9824`, `9904`, `9905`, `9989–9991` DMARCbis, `10026`) + active DNSOP/DELEG drafts | Master compliance matrix against `Wire.cpp` and `Odoh.cpp`, exact EDNS0/pointer/TXT parser bugs identified, deterministic wire & RFC 9230 test vectors |
 | [MITRE_ATTACK_AND_DETECTION_BLUEPRINT.md](MITRE_ATTACK_AND_DETECTION_BLUEPRINT.md) | MITRE ATT&CK (`TA0043`, `TA0042`, `TA0011`), Sigma, Zeek (`dns.log`), Suricata (`eve.json`), STIX 2.1/TAXII 2.1, MISP, RPZ | Active vs. passive gating matrix, `whitedns.rules.v1` rule templates, SIEM field crosswalk, suppression/allowlist patterns |
 | [WHITEDNS_UPGRADE_ROADMAP.md](WHITEDNS_UPGRADE_ROADMAP.md) | Consolidated P0–P3 engineering plan | Prioritized changes mapped directly to WhiteDNS C++17 source files, tests, CI workflows, and acceptance criteria |
+| [ARXIV_DEEP_REFERENCES.md](ARXIV_DEEP_REFERENCES.md) | Unified deduplicated catalog of **111 verified arXiv papers** | Complete index across all 5 arXiv reports, errata log (`1811.07985` → `1811.08705`), and 9 cross-cluster bridge papers |
+| [ARXIV_CLUSTER_TUNNELING_DGA.md](ARXIV_CLUSTER_TUNNELING_DGA.md) | Deep cluster (24 verified papers) | Tunneling, covert channels, exfiltration, DGA, fast-flux, typosquatting & IDN homographs + KG edges |
+| [ARXIV_CLUSTER_PROTOCOLS_DNSSEC.md](ARXIV_CLUSTER_PROTOCOLS_DNSSEC.md) | Deep cluster (22 verified papers) | Cache poisoning, off-path attacks, DoH/DoT/DoH/3/ODoH/DoQ, DNSSEC DoS & post-quantum DNSSEC + KG edges |
+| [ARXIV_CLUSTER_GRAPH_KG.md](ARXIV_CLUSTER_GRAPH_KG.md) | Deep cluster (29 verified papers) | Heterogeneous DNS graphs, GNNs, passive DNS, community/spectral/TDA & GraphRAG CTI + KG edges |
+| [ARXIV_CLUSTER_AUTOMATION_OPS.md](ARXIV_CLUSTER_AUTOMATION_OPS.md) | Deep cluster (22 verified papers) | Autonomous SOC, formal verification, differential fuzzing, concept drift, open resolvers & dangling DNS + KG edges |
+| [KNOWLEDGE_GRAPH.md](KNOWLEDGE_GRAPH.md) | Visual & structural knowledge graph | Mermaid architecture/bridge/state-machine graphs connecting **230 nodes & 182 typed edges** |
+| [knowledge_graph.json](knowledge_graph.json) | Machine-readable JSON KG (`whitedns.knowledge_graph.v1`) | Programmatic graph of all 111 arXiv papers, 27 WhiteDNS modules, 85 targets, and 7 standards docs |
+| [AUTOMATION_BLUEPRINT.md](AUTOMATION_BLUEPRINT.md) | Continuous security automation architecture | CI/CD gates, `CD=0/1` + EDE triage, CUSUM drift baselines, feed sync, suppression expiry, RPZ/STIX exports & SLOs |
 
 ---
 
