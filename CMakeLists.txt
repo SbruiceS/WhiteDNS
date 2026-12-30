@@ -64,6 +64,20 @@ add_executable(whitedns
   src/core/ThreatIntelSync.cpp
   src/core/AdvancedGraphTda.cpp
   src/core/FabricMath.cpp
+  src/core/TwinChecks.cpp
+  src/core/RouteGuard.cpp
+  src/core/DnsOracle.cpp
+  src/core/ChaosGate.cpp
+  src/core/SketchPack.cpp
+  src/core/ChangeDetect.cpp
+  src/core/TransportMetrics.cpp
+  src/core/NetCalculus.cpp
+  src/core/SpectralGraph.cpp
+  src/core/StabilityCtrl.cpp
+  src/core/PolicyVerify.cpp
+  src/core/BanditProbe.cpp
+  src/core/BayesDefense.cpp
+  src/core/TemporalTda.cpp
 )
 
 target_include_directories(whitedns PRIVATE include)
@@ -155,6 +169,20 @@ add_library(whitedns_core STATIC
   src/core/ThreatIntelSync.cpp
   src/core/AdvancedGraphTda.cpp
   src/core/FabricMath.cpp
+  src/core/TwinChecks.cpp
+  src/core/RouteGuard.cpp
+  src/core/DnsOracle.cpp
+  src/core/ChaosGate.cpp
+  src/core/SketchPack.cpp
+  src/core/ChangeDetect.cpp
+  src/core/TransportMetrics.cpp
+  src/core/NetCalculus.cpp
+  src/core/SpectralGraph.cpp
+  src/core/StabilityCtrl.cpp
+  src/core/PolicyVerify.cpp
+  src/core/BanditProbe.cpp
+  src/core/BayesDefense.cpp
+  src/core/TemporalTda.cpp
   src/DnsClient.cpp
 )
 target_include_directories(whitedns_core PUBLIC
@@ -232,6 +260,48 @@ target_link_libraries(whitedns_test_advanced_graph_tda PRIVATE whitedns_core)
 add_executable(whitedns_test_fabric_math tests/test_fabric_math.cpp)
 target_link_libraries(whitedns_test_fabric_math PRIVATE whitedns_core)
 
+add_executable(whitedns_test_twin_checks tests/test_twin_checks.cpp)
+target_link_libraries(whitedns_test_twin_checks PRIVATE whitedns_core)
+
+add_executable(whitedns_test_route_guard tests/test_route_guard.cpp)
+target_link_libraries(whitedns_test_route_guard PRIVATE whitedns_core)
+
+add_executable(whitedns_test_dns_oracle tests/test_dns_oracle.cpp)
+target_link_libraries(whitedns_test_dns_oracle PRIVATE whitedns_core)
+
+add_executable(whitedns_test_chaos_gate tests/test_chaos_gate.cpp)
+target_link_libraries(whitedns_test_chaos_gate PRIVATE whitedns_core)
+
+add_executable(whitedns_test_sketch_pack tests/test_sketch_pack.cpp)
+target_link_libraries(whitedns_test_sketch_pack PRIVATE whitedns_core)
+
+add_executable(whitedns_test_change_detect tests/test_change_detect.cpp)
+target_link_libraries(whitedns_test_change_detect PRIVATE whitedns_core)
+
+add_executable(whitedns_test_transport_metrics tests/test_transport_metrics.cpp)
+target_link_libraries(whitedns_test_transport_metrics PRIVATE whitedns_core)
+
+add_executable(whitedns_test_net_calculus tests/test_net_calculus.cpp)
+target_link_libraries(whitedns_test_net_calculus PRIVATE whitedns_core)
+
+add_executable(whitedns_test_spectral_graph tests/test_spectral_graph.cpp)
+target_link_libraries(whitedns_test_spectral_graph PRIVATE whitedns_core)
+
+add_executable(whitedns_test_stability_ctrl tests/test_stability_ctrl.cpp)
+target_link_libraries(whitedns_test_stability_ctrl PRIVATE whitedns_core)
+
+add_executable(whitedns_test_policy_verify tests/test_policy_verify.cpp)
+target_link_libraries(whitedns_test_policy_verify PRIVATE whitedns_core)
+
+add_executable(whitedns_test_bandit_probe tests/test_bandit_probe.cpp)
+target_link_libraries(whitedns_test_bandit_probe PRIVATE whitedns_core)
+
+add_executable(whitedns_test_bayes_defense tests/test_bayes_defense.cpp)
+target_link_libraries(whitedns_test_bayes_defense PRIVATE whitedns_core)
+
+add_executable(whitedns_test_temporal_tda tests/test_temporal_tda.cpp)
+target_link_libraries(whitedns_test_temporal_tda PRIVATE whitedns_core)
+
 if(WIN32)
   target_link_libraries(whitedns PRIVATE ws2_32 winhttp)
   target_link_libraries(whitedns_test_wire PRIVATE ws2_32)
@@ -262,6 +332,20 @@ if(BUILD_TESTING)
   add_test(NAME whitedns_threat_intel_sync COMMAND whitedns_test_threat_intel_sync)
   add_test(NAME whitedns_advanced_graph_tda COMMAND whitedns_test_advanced_graph_tda)
   add_test(NAME whitedns_fabric_math COMMAND whitedns_test_fabric_math)
+  add_test(NAME whitedns_twin_checks COMMAND whitedns_test_twin_checks)
+  add_test(NAME whitedns_route_guard COMMAND whitedns_test_route_guard)
+  add_test(NAME whitedns_dns_oracle COMMAND whitedns_test_dns_oracle)
+  add_test(NAME whitedns_chaos_gate COMMAND whitedns_test_chaos_gate)
+  add_test(NAME whitedns_sketch_pack COMMAND whitedns_test_sketch_pack)
+  add_test(NAME whitedns_change_detect COMMAND whitedns_test_change_detect)
+  add_test(NAME whitedns_transport_metrics COMMAND whitedns_test_transport_metrics)
+  add_test(NAME whitedns_net_calculus COMMAND whitedns_test_net_calculus)
+  add_test(NAME whitedns_spectral_graph COMMAND whitedns_test_spectral_graph)
+  add_test(NAME whitedns_stability_ctrl COMMAND whitedns_test_stability_ctrl)
+  add_test(NAME whitedns_policy_verify COMMAND whitedns_test_policy_verify)
+  add_test(NAME whitedns_bandit_probe COMMAND whitedns_test_bandit_probe)
+  add_test(NAME whitedns_bayes_defense COMMAND whitedns_test_bayes_defense)
+  add_test(NAME whitedns_temporal_tda COMMAND whitedns_test_temporal_tda)
 
   if(WHITEDNS_ENABLE_NETWORK_TESTS)
     foreach(domain IN ITEMS google.com facebook.com microsoft.com)

@@ -45,6 +45,26 @@ flowchart LR
 | Python ACL verifier | [acl_check.py](../../labs/soar/acl_check.py) | Exact CIDR/port-range shadowing, redundancy, and conflict checks before SR Linux JSON-RPC/gNMI push ([test_acl_check.py](../../labs/soar/tests/test_acl_check.py)) |
 | Policer sizing tool | [policer-calc.py](../../labs/fabric/scripts/policer-calc.py) | Mirrors `analyze_policer()` for sizing SR Linux `cpm-filter` `distributed-policer` rates & burst limits |
 
+### Full Research-to-Code Module Matrix (15 Parallel Agents)
+
+| Source Doc | Module / Tool | Key Algorithms |
+|---|---|---|
+| [emulation.md](emulation.md) | [TwinChecks](../../include/whitedns/core/TwinChecks.h) | Two-sample KS ($D_{n,m}$ + p-value), UDP/TCP veth-offload RTT bias, TDF & `tc-netem` vs `ebpf-edt` advisor, twin gate |
+| [emulation.md](emulation.md) | [RouteGuard](../../include/whitedns/core/RouteGuard.h) | RPKI/ROV VRP matcher (RFC 6811), anycast-aware MOAS, ASPA valley-free verifier, Peerlock, `NO_EXPORT` hidden hijack |
+| [emulation.md](emulation.md) | [DnsOracle](../../include/whitedns/core/DnsOracle.h) | Differential ResolverFuzz oracle, correlated $k_{\mathrm{eff}}$, cross-zone `AD=1` bailiwick guard, KeyTrap cost, EDNS0 `>1232B` |
+| [emulation.md](emulation.md) | [ChaosGate](../../include/whitedns/core/ChaosGate.h) | Bounded chaos blast-radius/TTL guard, relational pre/post config equivalence, temporal epoch F1 drift scorecard |
+| [emulation.md](emulation.md) | Lab emulation tools | [check-twin.py](../../labs/fabric/scripts/check-twin.py), [check-oracle.py](../../labs/dns/scripts/check-oracle.py), [dnssec-paired.json](../../labs/dns/fixtures/dnssec-paired.json), [bfd-overlay.cfg](../../labs/fabric/configs/srlinux/bfd-overlay.cfg), [test_emul_tools.py](../../labs/fabric/tests/test_emul_tools.py) |
+| [telemetry-math.md](telemetry-math.md) | [SketchPack](../../include/whitedns/core/SketchPack.h) | Count Sketch (turnstile), Misra-Gries, Space-Saving, HyperLogLog, sFlow unbiased variance/RSE & detection prob |
+| [telemetry-math.md](telemetry-math.md) | [ChangeDetect](../../include/whitedns/core/ChangeDetect.h) | Page-Hinkley, log-space Shiryaev-Roberts, Windowed GLR, linear-time Kernel MMD-CUSUM, LOO-KDE CUSUM, Multi-Channel CUSUM |
+| [telemetry-math.md](telemetry-math.md) | [TransportMetrics](../../include/whitedns/core/TransportMetrics.h) | 1D $W_2$, log-domain Sinkhorn-Knopp OT, Sliced-Wasserstein ($\mathrm{SW}_1$), AnoShift regime, Zipf-KL divergence |
+| [telemetry-math.md](telemetry-math.md) | [NetCalculus](../../include/whitedns/core/NetCalculus.h) | Min-plus arrival/service curves, tandem delay/backlog, residual curves, RFC 2698 trTCM, log-space Erlang-C, effective bandwidth |
+| [telemetry-math.md](telemetry-math.md) | [SpectralGraph](../../include/whitedns/core/SpectralGraph.h) | Combinatorial/normalized Laplacians, Jacobi eigen, GFT, Dirichlet energy, Hodge 1-Laplacian ($L_1$), LAD anomaly score |
+| [control-math.md](control-math.md) | [StabilityCtrl](../../include/whitedns/core/StabilityCtrl.h) | Average Dwell-Time guard, Lyapunov Drift-Plus-Penalty, 1D Receding-Horizon MPC, Control Barrier Filter |
+| [control-math.md](control-math.md) | [PolicyVerify](../../include/whitedns/core/PolicyVerify.h) | 5-tuple ACL taxonomy (Shadow/Exact/Subsumed/Generalization/Conflict), collective multi-rule masking, ternary matcher |
+| [control-math.md](control-math.md) | [BanditProbe](../../include/whitedns/core/BanditProbe.h) | Beta Thompson Sampling, Bernoulli KL-UCB, Budgeted/Knapsack bandit, Sliding-Window UCB, disjoint LinUCB |
+| [control-math.md](control-math.md) | [BayesDefense](../../include/whitedns/core/BayesDefense.h) | Log-odds Bayes fusion, 4-action cost minimizer (`Block` gated on 3/3), 2×2 Stackelberg SSE, Conformal Risk Control |
+| [control-math.md](control-math.md) | [TemporalTda](../../include/whitedns/core/TemporalTda.h) | Kruskal $H_0$/$H_1$ barcode (`PersBar`), persistence landscapes, exact 1D/bipartite bottleneck distance, entropy, zigzag summary |
+
 ## Core Equations Quick Reference
 
 - **Count-Min Sketch sizing:** $w = \lceil e/\varepsilon \rceil$, $d = \lceil \ln(1/\delta) \rceil$, $\hat{f}_i \le f_i + \varepsilon \|f\|_1$ w.p. $\ge 1 - \delta$.
