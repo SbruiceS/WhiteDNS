@@ -5,6 +5,7 @@
 // Zero-deletion, research-grounded DNS security, forensics, graph intel,
 // tunneling/homograph detection, cryptographic hardening, and automation.
 
+#include "whitedns/core/AdvancedGraphTda.h"
 #include "whitedns/core/AutomationEngine.h"
 #include "whitedns/core/CryptoHardening.h"
 #include "whitedns/core/DnsKnowledgeGraph.h"
@@ -14,11 +15,13 @@
 #include "whitedns/core/GraphIntel.h"
 #include "whitedns/core/LiveRuntime.h"
 #include "whitedns/core/OdohLeakModels.h"
+#include "whitedns/core/PassiveIngest.h"
 #include "whitedns/core/PoisonClassifier.h"
 #include "whitedns/core/PoisonProof.h"
 #include "whitedns/core/SiemExport.h"
 #include "whitedns/core/StatDetect.h"
 #include "whitedns/core/ThreatEngine.h"
+#include "whitedns/core/ThreatIntelSync.h"
 #include "whitedns/core/Topology.h"
 #include "whitedns/core/TunnelingGuard.h"
 #include "whitedns/core/Wire.h"

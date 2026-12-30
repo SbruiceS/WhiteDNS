@@ -43,6 +43,9 @@
 #include "whitedns/core/AutomationEngine.h"
 #include "whitedns/core/CryptoHardening.h"
 #include "whitedns/core/LiveRuntime.h"
+#include "whitedns/core/PassiveIngest.h"
+#include "whitedns/core/ThreatIntelSync.h"
+#include "whitedns/core/AdvancedGraphTda.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -109,6 +112,9 @@ enum class Command {
     TunnelScan,
     KgLive,
     DriftCheck,
+    PassiveIngestCmd,
+    IntelLoad,
+    TdaDemo,
     Assess,
     Summary,
     Traffic,
@@ -337,6 +343,9 @@ Command parse_command(const std::string& command) {
     if (normalized == "tunnel-scan" || normalized == "tunnel-log") return Command::TunnelScan;
     if (normalized == "kg-live" || normalized == "graph-live") return Command::KgLive;
     if (normalized == "drift-check" || normalized == "drift") return Command::DriftCheck;
+    if (normalized == "passive-ingest" || normalized == "ingest") return Command::PassiveIngestCmd;
+    if (normalized == "intel-load" || normalized == "stix-load") return Command::IntelLoad;
+    if (normalized == "tda-demo" || normalized == "tda") return Command::TdaDemo;
     if (normalized == "assess" || normalized == "assessment") return Command::Assess;
     if (normalized == "summary" || normalized == "card") return Command::Summary;
     if (normalized == "traffic" || normalized == "dns-traffic" || normalized == "flow" || normalized == "attack-traffic") return Command::Traffic;
@@ -479,6 +488,9 @@ void print_architecture() {
     row("tunnel-scan", "passive", "Zeek/CSV log -> TunnelWindow", MAGENTA);
     row("kg-live", "graph-kg", "live DNS -> KG + STIX SRO", CYAN);
     row("drift-check", "baseline", "JSONL drift + non-dismissal", GREEN);
+    row("passive-ingest", "passive", "Zeek TSV/JSON + Suricata EVE", MAGENTA);
+    row("intel-load", "cti", "STIX 2.1 / MISP parse & correlate", CYAN);
+    row("tda-demo", "graph-tda", "DF Louvain, D-SCORE, H0 Betti", CYAN);
     row("doctor", "self", "no network", YELLOW);
     std::cout << "\n" << style("  confirmation", BOLD)
               << "  poison only if DNSSEC contradiction, disjoint resolvers, and AA disagree\n";
@@ -1282,7 +1294,8 @@ int main(int argc, char* argv[]) {
                   opt.command == Command::PqcDnssec || opt.command == Command::KgDemo ||
                   opt.command == Command::AutoCheck || opt.command == Command::TunnelScan ||
                   opt.command == Command::KgLive || opt.command == Command::DriftCheck ||
-                  opt.command == Command::Assess ||
+                  opt.command == Command::PassiveIngestCmd || opt.command == Command::IntelLoad ||
+                  opt.command == Command::TdaDemo || opt.command == Command::Assess ||
                   opt.command == Command::Summary || opt.command == Command::Traffic ||
                   opt.command == Command::TrafficProto || opt.command == Command::TrafficRoute ||
                   opt.command == Command::TrafficFlow || opt.command == Command::TrafficFault ||
@@ -1449,6 +1462,77 @@ int main(int argc, char* argv[]) {
                       << " rtt_z=" << dr.drift.rtt_robust_z
                       << " action=" << dr.drift.action
                       << " baseline=" << dr.baseline_path << "\n";
+            return 0;
+        }
+        if (opt.command == Command::PassiveIngestCmd) {
+            if (opt.domain.empty()) {
+                std::cerr << "Usage: whitedns passive-ingest <zeek_or_eve_file> [--sinkhole-ips csv] [--export-stix file]\n";
+                return 1;
+            }
+            bool ok = false;
+            core::DnsKnowledgeGraph kg;
+            auto sinkholes = core::parse_sinkhole_list(opt.sinkhole_ips_csv);
+            auto sum = core::ingest_passive_file(opt.domain, &ok, &kg, sinkholes);
+            if (!ok) {
+                std::cerr << "Cannot read passive log: " << opt.domain << "\n";
+                return 1;
+            }
+            std::cout << sum.summary_json << "\n";
+            if (!opt.export_stix_path.empty()) {
+                std::ofstream out(opt.export_stix_path);
+                if (!out) {
+                    std::cerr << "Cannot write STIX SRO bundle: " << opt.export_stix_path << "\n";
+                    return 1;
+                }
+                out << kg.export_stix_sro_bundle(0.5) << "\n";
+                std::cerr << "stix sro exported: " << opt.export_stix_path << "\n";
+            }
+            return 0;
+        }
+        if (opt.command == Command::IntelLoad) {
+            if (opt.domain.empty()) {
+                std::cerr << "Usage: whitedns intel-load <stix_or_misp_json> [observed_domain]\n";
+                return 1;
+            }
+            bool ok = false;
+            auto inds = core::load_stix_file(opt.domain, &ok);
+            if (!ok) {
+                std::cerr << "Cannot read intel file: " << opt.domain << "\n";
+                return 1;
+            }
+            if (inds.empty()) inds = core::load_misp_file(opt.domain, &ok);
+            std::cout << "WhiteDNS intel-load  file=" << opt.domain << " indicators=" << inds.size() << "\n";
+            if (!opt.arg2.empty()) {
+                auto matches = core::correlate_intel_indicators({opt.arg2}, {}, inds);
+                std::cout << "  matches=" << matches.size() << "\n";
+                for (const auto& m : matches) {
+                    std::cout << "  - [" << m.stage << "] " << m.match_type
+                              << " obs=" << m.observed << " ioc=" << m.indicator.value
+                              << " src=" << m.indicator.source << " conf=" << m.indicator.confidence << "\n";
+                }
+            }
+            return 0;
+        }
+        if (opt.command == Command::TdaDemo) {
+            std::vector<std::tuple<size_t, size_t, double>> edges = {
+                {0, 1, 1.0}, {1, 2, 1.0}, {2, 0, 1.0},
+                {3, 4, 1.0}, {4, 5, 1.0}, {5, 3, 1.0},
+                {2, 3, 0.2}
+            };
+            core::DynamicLouvain dl(1.0);
+            dl.set_graph(6, edges);
+            int moved = dl.update_edge(2, 3, -0.2);
+            auto ds = core::compute_dscore(6, edges, 2, 80);
+            auto tda = core::compute_persistence_0d(6, edges, 8, true);
+            std::cout << "WhiteDNS tda-demo\n"
+                      << "  df_louvain modularity=" << dl.modularity()
+                      << " frontier_updated=" << moved << "\n"
+                      << "  dscore k=" << ds.k << " converged=" << (ds.converged ? "yes" : "no")
+                      << " sigma0=" << (ds.singular_values.empty() ? 0.0 : ds.singular_values[0]) << "\n"
+                      << "  persistence_0d V=" << tda.num_nodes << " E=" << tda.num_edges
+                      << " T=" << tda.triangle_count << " chi=" << tda.euler_characteristic
+                      << " beta0=" << tda.beta0_final << " beta1_lb=" << tda.beta1_flag_lower_bound
+                      << " entropy=" << tda.persistence_entropy << "\n";
             return 0;
         }
         if (opt.command == Command::Assess) {

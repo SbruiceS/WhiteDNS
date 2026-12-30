@@ -566,12 +566,17 @@ ThreatDetectReport run_threat_detect(const std::string& qname) {
     report.qname = qname;
     report.rules = static_cast<int>(threat_catalog().size());
     ResolverEngine engine;
+    const std::string q_base = trim_trailing_dots(qname);
     auto a = engine.query(qname, DNS_TYPE_A, "8.8.8.8");
+    auto ns_obs = engine.query(qname, DNS_TYPE_NS, "8.8.8.8");
     auto txt = engine.query(qname, DNS_TYPE_TXT, "8.8.8.8");
     auto mx = engine.query(qname, DNS_TYPE_MX, "8.8.8.8");
     auto caa = engine.query(qname, DNS_TYPE_CAA, "8.8.8.8");
     auto cname_o = engine.query(qname, DNS_TYPE_CNAME, "8.8.8.8");
     auto dmarc = engine.query("_dmarc." + qname, DNS_TYPE_TXT, "8.8.8.8");
+    auto mta_sts = engine.query("_mta-sts." + q_base, DNS_TYPE_TXT, "8.8.8.8");
+    auto tls_rpt = engine.query("_smtp._tls." + q_base, DNS_TYPE_TXT, "8.8.8.8");
+    auto bimi = engine.query("default._bimi." + q_base, DNS_TYPE_TXT, "8.8.8.8");
     auto wild = engine.query("whitedns-wild-tax." + qname, DNS_TYPE_A, "8.8.8.8");
     auto nx = engine.query("whitedns-nx-tax." + qname, DNS_TYPE_A, "8.8.8.8");
     auto poison = run_poison_classifier(qname, {});
@@ -739,6 +744,207 @@ ThreatDetectReport run_threat_detect(const std::string& qname) {
                 break;
         }
     }
+    // --- Additive live wiring: email/TLS governance & conservative dangling NS/MX checks ---
+    std::set<std::string> emitted_ids;
+    for (const auto& f : report.findings) {
+        emitted_ids.insert(f.rule_id);
+    }
+
+    auto append_finding_unique = [&](ThreatFinding f) {
+        if (f.rule_id.empty() || !emitted_ids.insert(f.rule_id).second) return;
+        const ThreatRule* rule_meta = find_threat_rule(f.rule_id);
+        if (f.stage.empty()) f.stage = stage_from_kind(f.kind);
+        if (f.telemetry_mode.empty()) {
+            f.telemetry_mode = (rule_meta && rule_meta->telemetry_mode) ? rule_meta->telemetry_mode : "active_single";
+        }
+        report.findings.push_back(std::move(f));
+        report.evaluated++;
+        if (rule_meta && rule_meta->eval == E_NONE && report.inconclusive > 0) {
+            report.inconclusive--;
+        }
+    };
+
+    auto has_txt_tag = [](const Observation& obs, const char* tag) {
+        if (!obs.ok || obs.message.flags.rcode != 0) return false;
+        const std::string target = to_lower_copy(tag);
+        for (const auto& r : obs.message.answers) {
+            if (r.type != DNS_TYPE_TXT) continue;
+            size_t pos = 0;
+            while (pos < r.value.size() && (r.value[pos] == ' ' || r.value[pos] == '\t' || r.value[pos] == '"')) {
+                ++pos;
+            }
+            if (to_lower_copy(r.value.substr(pos)).rfind(target, 0) == 0) return true;
+        }
+        return false;
+    };
+
+    auto has_rr_type = [](const Observation& obs, uint16_t rrtype) {
+        if (!obs.ok || obs.message.flags.rcode != 0) return false;
+        for (const auto& r : obs.message.answers) {
+            if (r.type == rrtype) return true;
+        }
+        return false;
+    };
+
+    auto is_timeout_error = [](const Observation& obs) {
+        if (obs.ok) return false;
+        const std::string e = to_lower_copy(obs.error);
+        return e.find("timeout") != std::string::npos || e.find("timed out") != std::string::npos;
+    };
+
+    // 1. Live email & TLS governance signals (reusing already-fetched TXT and _dmarc results).
+    const bool has_spf = spf_n > 0;
+    std::string dmarc_policy;
+    if (!dmarc_v.empty()) {
+        const std::string dv = to_lower_copy(dmarc_v);
+        size_t pos = 0;
+        while (pos < dv.size()) {
+            const size_t semi = dv.find(';', pos);
+            const std::string part = dv.substr(pos, semi == std::string::npos ? std::string::npos : semi - pos);
+            size_t b = 0;
+            while (b < part.size() && std::isspace(static_cast<unsigned char>(part[b]))) ++b;
+            size_t e = part.size();
+            while (e > b && std::isspace(static_cast<unsigned char>(part[e - 1]))) --e;
+            const std::string tok = part.substr(b, e - b);
+            if (tok.rfind("p=", 0) == 0) {
+                dmarc_policy = tok.substr(2);
+                break;
+            }
+            if (semi == std::string::npos) break;
+            pos = semi + 1;
+        }
+    }
+    const bool has_mta_sts = has_txt_tag(mta_sts, "v=STSv1");
+    const bool has_tls_rpt = has_txt_tag(tls_rpt, "v=TLSRPTv1");
+    const bool has_bimi = has_txt_tag(bimi, "v=BIMI1");
+
+    for (auto& ef : evaluate_email_policy_signals(has_spf, dmarc_policy, has_mta_sts, has_tls_rpt, has_bimi)) {
+        append_finding_unique(std::move(ef));
+    }
+
+    // Guarded CAA governance emission (RFC 8659) consistent with catalog class (OBSERVATION/ANOMALY),
+    // deduplicated against any WDNS-CAA-001 finding already emitted above.
+    if (!emitted_ids.count("WDNS-CAA-001") && (a.ok || ns_obs.ok)) {
+        ThreatFinding caa_f;
+        caa_f.rule_id = "WDNS-CAA-001";
+        caa_f.kind = has_caa ? "OBSERVATION" : "ANOMALY";
+        caa_f.confidence = "high";
+        caa_f.evidence_strength = "moderate";
+        caa_f.detail = has_caa ? "CAA record present (RFC 8659)"
+                               : "no CAA record observed when A/NS succeeded (RFC 8659; subdomain may inherit parent CAA)";
+        caa_f.stage = stage_from_kind(caa_f.kind);
+        caa_f.telemetry_mode = "active_single";
+        append_finding_unique(std::move(caa_f));
+    }
+
+    // 2. Conservative dangling NS resolution checks (first up to 4 NS hosts).
+    if (ns_obs.ok && ns_obs.message.flags.rcode == 0) {
+        std::vector<std::string> ns_hosts;
+        std::set<std::string> ns_seen;
+        for (const auto& r : ns_obs.message.answers) {
+            if (r.type != DNS_TYPE_NS) continue;
+            const std::string host = trim_trailing_dots(to_lower_copy(r.value));
+            if (host.empty() || !ns_seen.insert(host).second) continue;
+            ns_hosts.push_back(host);
+            if (ns_hosts.size() >= 4) break;
+        }
+        std::vector<std::string> dangling_ns;
+        for (const auto& host : ns_hosts) {
+            auto ns_a = engine.query(host, DNS_TYPE_A, "8.8.8.8");
+            if (has_rr_type(ns_a, DNS_TYPE_A)) continue;
+            const bool a_nx = ns_a.ok && ns_a.message.flags.rcode == 3;
+            const bool a_timeout = is_timeout_error(ns_a);
+            if (a_nx) {
+                dangling_ns.push_back(host + " (NXDOMAIN on A)");
+                continue;
+            }
+            auto ns_aaaa = engine.query(host, DNS_TYPE_AAAA, "8.8.8.8");
+            if (has_rr_type(ns_aaaa, DNS_TYPE_AAAA)) continue;
+            const bool aaaa_nx = ns_aaaa.ok && ns_aaaa.message.flags.rcode == 3;
+            const bool aaaa_timeout = is_timeout_error(ns_aaaa);
+            if (aaaa_nx) {
+                dangling_ns.push_back(host + " (NXDOMAIN on AAAA)");
+            } else if (!a_timeout && !aaaa_timeout) {
+                dangling_ns.push_back(host + " (A and AAAA failed without timeout)");
+            }
+        }
+        if (!dangling_ns.empty()) {
+            std::ostringstream ds;
+            for (size_t i = 0; i < dangling_ns.size(); ++i) {
+                if (i > 0) ds << ", ";
+                ds << dangling_ns[i];
+            }
+            ThreatFinding f;
+            f.rule_id = "WDNS-TAKEOVER-002";
+            f.kind = "ANOMALY";
+            f.confidence = "low";
+            f.evidence_strength = "weak";
+            f.stage = stage_from_kind(f.kind);
+            f.telemetry_mode = "active_multi";
+            f.detail = "dangling NS candidate(s): " + ds.str() +
+                       " — manual delegation verification required (not a confirmed takeover)";
+            append_finding_unique(std::move(f));
+        }
+    }
+
+    // 3. Conservative dangling MX target resolution checks (first up to 4 MX hosts; Null-MX excluded).
+    if (mx.ok && mx.message.flags.rcode == 0) {
+        std::vector<std::string> mx_hosts;
+        std::set<std::string> mx_seen;
+        for (const auto& r : mx.message.answers) {
+            if (r.type != DNS_TYPE_MX) continue;
+            const size_t sp = r.value.find_first_of(" \t");
+            if (sp == std::string::npos) continue;
+            bool pref_ok = true;
+            for (size_t i = 0; i < sp; ++i) {
+                if (!std::isdigit(static_cast<unsigned char>(r.value[i]))) {
+                    pref_ok = false;
+                    break;
+                }
+            }
+            if (!pref_ok) continue;
+            const size_t start = r.value.find_first_not_of(" \t", sp);
+            if (start == std::string::npos) continue;
+            const size_t end = r.value.find_last_not_of(" \t");
+            const std::string host = trim_trailing_dots(to_lower_copy(r.value.substr(start, end - start + 1)));
+            // Null-MX ("0 .") becomes empty after trimming trailing dots and is valid per RFC 7505.
+            if (host.empty() || !mx_seen.insert(host).second) continue;
+            mx_hosts.push_back(host);
+            if (mx_hosts.size() >= 4) break;
+        }
+        std::vector<std::string> dangling_mx;
+        for (const auto& host : mx_hosts) {
+            auto mx_a = engine.query(host, DNS_TYPE_A, "8.8.8.8");
+            if (has_rr_type(mx_a, DNS_TYPE_A)) continue;
+            if (mx_a.ok && mx_a.message.flags.rcode == 3) {
+                dangling_mx.push_back(host + " (NXDOMAIN on A)");
+                continue;
+            }
+            auto mx_aaaa = engine.query(host, DNS_TYPE_AAAA, "8.8.8.8");
+            if (has_rr_type(mx_aaaa, DNS_TYPE_AAAA)) continue;
+            if (mx_aaaa.ok && mx_aaaa.message.flags.rcode == 3) {
+                dangling_mx.push_back(host + " (NXDOMAIN on AAAA)");
+            }
+        }
+        if (!dangling_mx.empty()) {
+            std::ostringstream ds;
+            for (size_t i = 0; i < dangling_mx.size(); ++i) {
+                if (i > 0) ds << ", ";
+                ds << dangling_mx[i];
+            }
+            ThreatFinding f;
+            f.rule_id = "WDNS-TAKEOVER-003";
+            f.kind = "ANOMALY";
+            f.confidence = "medium";
+            f.evidence_strength = "weak";
+            f.stage = stage_from_kind(f.kind);
+            f.telemetry_mode = "active_single";
+            f.detail = "dangling MX target candidate(s): " + ds.str() +
+                       " — manual delegation/mail-host verification required (not a confirmed takeover)";
+            append_finding_unique(std::move(f));
+        }
+    }
+
     std::ostringstream ev;
     ev << qname << "|" << poison.verdict << "|" << path.klass << "|" << as.size();
     report.evidence_sha256 = sha256_hex(ev.str());

@@ -60,6 +60,9 @@ add_executable(whitedns
   src/core/AutomationEngine.cpp
   src/core/CryptoHardening.cpp
   src/core/LiveRuntime.cpp
+  src/core/PassiveIngest.cpp
+  src/core/ThreatIntelSync.cpp
+  src/core/AdvancedGraphTda.cpp
 )
 
 target_include_directories(whitedns PRIVATE include)
@@ -147,6 +150,9 @@ add_library(whitedns_core STATIC
   src/core/AutomationEngine.cpp
   src/core/CryptoHardening.cpp
   src/core/LiveRuntime.cpp
+  src/core/PassiveIngest.cpp
+  src/core/ThreatIntelSync.cpp
+  src/core/AdvancedGraphTda.cpp
   src/DnsClient.cpp
 )
 target_include_directories(whitedns_core PUBLIC
@@ -212,6 +218,15 @@ target_link_libraries(whitedns_test_crypto_hardening PRIVATE whitedns_core)
 add_executable(whitedns_test_live_runtime tests/test_live_runtime.cpp)
 target_link_libraries(whitedns_test_live_runtime PRIVATE whitedns_core)
 
+add_executable(whitedns_test_passive_ingest tests/test_passive_ingest.cpp)
+target_link_libraries(whitedns_test_passive_ingest PRIVATE whitedns_core)
+
+add_executable(whitedns_test_threat_intel_sync tests/test_threat_intel_sync.cpp)
+target_link_libraries(whitedns_test_threat_intel_sync PRIVATE whitedns_core)
+
+add_executable(whitedns_test_advanced_graph_tda tests/test_advanced_graph_tda.cpp)
+target_link_libraries(whitedns_test_advanced_graph_tda PRIVATE whitedns_core)
+
 if(WIN32)
   target_link_libraries(whitedns PRIVATE ws2_32 winhttp)
   target_link_libraries(whitedns_test_wire PRIVATE ws2_32)
@@ -238,6 +253,9 @@ if(BUILD_TESTING)
   add_test(NAME whitedns_automation_engine COMMAND whitedns_test_automation_engine)
   add_test(NAME whitedns_crypto_hardening COMMAND whitedns_test_crypto_hardening)
   add_test(NAME whitedns_live_runtime COMMAND whitedns_test_live_runtime)
+  add_test(NAME whitedns_passive_ingest COMMAND whitedns_test_passive_ingest)
+  add_test(NAME whitedns_threat_intel_sync COMMAND whitedns_test_threat_intel_sync)
+  add_test(NAME whitedns_advanced_graph_tda COMMAND whitedns_test_advanced_graph_tda)
 
   if(WHITEDNS_ENABLE_NETWORK_TESTS)
     foreach(domain IN ITEMS google.com facebook.com microsoft.com)
