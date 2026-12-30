@@ -2,3 +2,4 @@ third_party/FTXUI/
 build/
 build-msvc/
 test-results/
+gui-rs/target/

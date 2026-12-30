@@ -1,0 +1,3896 @@
+{
+  "schema": "whitedns.knowledge_graph.v1",
+  "generated_at": "2026-12-30",
+  "strict_rules": {
+    "zero_fabrication": true,
+    "errata_corrected": {
+      "1811.07985": "1811.08705"
+    },
+    "epistemic_ladder": [
+      "OBSERVATION",
+      "ANOMALY",
+      "FINDING",
+      "CONFIRMED"
+    ],
+    "poison_gates_required": 3
+  },
+  "stats": {
+    "unique_arxiv_papers": 111,
+    "total_nodes": 230,
+    "total_edges": 182,
+    "cross_cluster_bridges": 9,
+    "papers_by_cluster": {
+      "baseline": 23,
+      "graph_kg": 29,
+      "tunneling_dga": 24,
+      "automation_ops": 22,
+      "protocols_dnssec": 22
+    },
+    "nodes_by_type": {
+      "arxiv_paper": 111,
+      "research_doc": 7,
+      "target": 85,
+      "module": 27
+    },
+    "top_connected_targets": [
+      {
+        "id": "module:ThreatEngine",
+        "degree": 7
+      },
+      {
+        "id": "module:DnssecPath",
+        "degree": 6
+      },
+      {
+        "id": "module:SiemExport",
+        "degree": 6
+      },
+      {
+        "id": "module:StatDetect",
+        "degree": 5
+      },
+      {
+        "id": "module:OdohLeakModels",
+        "degree": 5
+      },
+      {
+        "id": "module:FilterEngine",
+        "degree": 4
+      },
+      {
+        "id": "module:PoisonProof",
+        "degree": 4
+      },
+      {
+        "id": "module:FrameworkAudit",
+        "degree": 4
+      },
+      {
+        "id": "module:Store",
+        "degree": 4
+      },
+      {
+        "id": "module:QueryControl",
+        "degree": 4
+      },
+      {
+        "id": "module:DnsMath",
+        "degree": 3
+      },
+      {
+        "id": "module:SubdomainDsl",
+        "degree": 3
+      },
+      {
+        "id": "module:ChainTools",
+        "degree": 3
+      },
+      {
+        "id": "module:PoisonClassifier",
+        "degree": 3
+      },
+      {
+        "id": "module:Dnssec",
+        "degree": 3
+      },
+      {
+        "id": "module:FaultReport",
+        "degree": 3
+      },
+      {
+        "id": "module:Odoh",
+        "degree": 3
+      },
+      {
+        "id": "module:Transport",
+        "degree": 3
+      },
+      {
+        "id": "module:Wire",
+        "degree": 3
+      },
+      {
+        "id": "module:StateMachine",
+        "degree": 3
+      }
+    ]
+  },
+  "nodes": [
+    {
+      "id": "arxiv:0711.0189",
+      "type": "arxiv_paper",
+      "label": "*A Tutorial on Spectral Clustering*",
+      "url": "https://arxiv.org/abs/0711.0189",
+      "year": "2007",
+      "clusters": [
+        "graph_kg"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_GRAPH_KG.md"
+      ],
+      "subdomain": "Spectral Graph Theory",
+      "method": "Unnormalized $L$ & normalized $L_{\\text{sym}}, L_{\\text{rw}}$ graph Laplacians + Fiedler vector",
+      "metric": "Canonical eigenvalue/Cheeger-cut foundation for spectral partitioning",
+      "modules": "`GraphIntel`, `Topology`"
+    },
+    {
+      "id": "arxiv:0803.0476",
+      "type": "arxiv_paper",
+      "label": "*Fast unfolding of communities in large networks* (*Louvain*)",
+      "url": "https://arxiv.org/abs/0803.0476",
+      "year": "2008",
+      "clusters": [
+        "graph_kg"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_GRAPH_KG.md"
+      ],
+      "subdomain": "Community Detection",
+      "method": "Greedy hierarchical modularity ($Q$) optimization",
+      "metric": "Near-linear scaling on **118M nodes / >1B links** web graph & 2.6M-user telecom graph",
+      "modules": "`GraphIntel`, `ScaleIntel`"
+    },
+    {
+      "id": "arxiv:1004.4358",
+      "type": "arxiv_paper",
+      "label": "*Detecting DNS Tunnels Using Character Frequency Analysis*",
+      "url": "https://arxiv.org/abs/1004.4358",
+      "year": "2010",
+      "clusters": [
+        "tunneling_dga"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_TUNNELING_DGA.md"
+      ],
+      "subdomain": "Tunneling",
+      "method": "Unigram/bigram/trigram Zipf's-law character frequency analysis",
+      "metric": "Distinguishes Zipf-distributed legitimate names from flat tunneled payloads (qualitative anomaly scoring)",
+      "modules": "`DnsMath`, `StatDetect`"
+    },
+    {
+      "id": "arxiv:1205.4011",
+      "type": "arxiv_paper",
+      "label": "Poisoning / Off-Path",
+      "url": "https://arxiv.org/abs/1205.4011",
+      "year": "2012",
+      "clusters": [
+        "baseline"
+      ],
+      "sources": [
+        "ARXIV_RESEARCH.md"
+      ],
+      "subdomain": "",
+      "method": "*Fragmentation Considered Poisonous*",
+      "metric": "",
+      "modules": ""
+    },
+    {
+      "id": "arxiv:1305.0854",
+      "type": "arxiv_paper",
+      "label": "*Off-Path Hacking: The Illusion of Challenge-Response Authentication*",
+      "url": "https://arxiv.org/abs/1305.0854",
+      "year": "2013",
+      "clusters": [
+        "protocols_dnssec"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_PROTOCOLS_DNSSEC.md"
+      ],
+      "subdomain": "Off-Path / Poisoning",
+      "method": "Security analysis of TCP/DNS header-field challenge-response defenses",
+      "metric": "Shows practical off-path TCP injection & DNS poisoning bypass ad-hoc challenge-response; advocates DNSSEC/TLS/IPsec",
+      "modules": "`PoisonClassifier`, `Wire`, `Dnssec`"
+    },
+    {
+      "id": "arxiv:1311.5612",
+      "type": "arxiv_paper",
+      "label": "*Tracking and Characterizing Botnets Using Automatically Generated Domains* (*Phoenix*)",
+      "url": "https://arxiv.org/abs/1311.5612",
+      "year": "2013",
+      "clusters": [
+        "graph_kg"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_GRAPH_KG.md"
+      ],
+      "subdomain": "Botnet / DGA\u2013IP Correlation",
+      "method": "Linguistic AGD screening + domain-to-IP relation grouping + family fingerprinting",
+      "metric": "**1,153,516** domains; isolated DGA families & unlabeled *Conficker.B* zero-day validation",
+      "modules": "`Intelligence`, `ScaleIntel`, `GraphIntel`"
+    },
+    {
+      "id": "arxiv:1410.8747",
+      "type": "arxiv_paper",
+      "label": "*CONDENSER: A Graph-Based Approach for Detecting Botnets*",
+      "url": "https://arxiv.org/abs/1410.8747",
+      "year": "2014",
+      "clusters": [
+        "tunneling_dga",
+        "graph_kg"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_TUNNELING_DGA.md",
+        "ARXIV_CLUSTER_GRAPH_KG.md"
+      ],
+      "subdomain": "Botnet / Graph DB",
+      "method": "DGA classifier + NXDOMAIN/C2 clustering + graph knowledge base",
+      "metric": "Unifies sinkhole/NXDOMAIN streams into queryable botnet infrastructure graphs (exact rates in PDF)",
+      "modules": "`GraphIntel`, `Intelligence`"
+    },
+    {
+      "id": "arxiv:1603.02767",
+      "type": "arxiv_paper",
+      "label": "*The Landscape of Domain Name Typosquatting: Techniques and Countermeasures*",
+      "url": "https://arxiv.org/abs/1603.02767",
+      "year": "2016",
+      "clusters": [
+        "tunneling_dga"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_TUNNELING_DGA.md"
+      ],
+      "subdomain": "Typosquatting",
+      "method": "Taxonomy of typo-generation models, monetization & defenses",
+      "metric": "Surveys ecosystem >294M registered domains (late 2015); highlights defense gaps",
+      "modules": "`SubdomainDsl`, `ThreatEngine`"
+    },
+    {
+      "id": "arxiv:1610.01969",
+      "type": "arxiv_paper",
+      "label": "DGA / Adversarial",
+      "url": "https://arxiv.org/abs/1610.01969",
+      "year": "2016",
+      "clusters": [
+        "baseline"
+      ],
+      "sources": [
+        "ARXIV_RESEARCH.md"
+      ],
+      "subdomain": "",
+      "method": "*DeepDGA: Adversarially-Tuned Domain Generation and Detection*",
+      "metric": "",
+      "modules": ""
+    },
+    {
+      "id": "arxiv:1708.08519",
+      "type": "arxiv_paper",
+      "label": "*Hiding in Plain Sight: A Longitudinal Study of Combosquatting Abuse*",
+      "url": "https://arxiv.org/abs/1708.08519",
+      "year": "2017",
+      "clusters": [
+        "tunneling_dga"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_TUNNELING_DGA.md"
+      ],
+      "subdomain": "Combosquatting / Lifecycle",
+      "method": "6-year active + passive DNS longitudinal measurement",
+      "metric": ">468B DNS records; 2.7M domains (100\u00d7 typosquatting); ~60% live >1,000 days",
+      "modules": "`SubdomainDsl`, `ThreatEngine`, `ChainTools`"
+    },
+    {
+      "id": "arxiv:1709.08395",
+      "type": "arxiv_paper",
+      "label": "*Detection of Malicious and Low Throughput Data Exfiltration Over the DNS Protocol*",
+      "url": "https://arxiv.org/abs/1709.08395",
+      "year": "2017",
+      "clusters": [
+        "tunneling_dga"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_TUNNELING_DGA.md"
+      ],
+      "subdomain": "Low-Rate Exfiltration",
+      "method": "Per-domain sliding window + one-class anomaly model + rule filter",
+      "metric": "\u226599% tunneling recall, <0.01% FPR; evaluated up to 47M req/hr",
+      "modules": "`StatDetect`, `FilterEngine`"
+    },
+    {
+      "id": "arxiv:1711.05696",
+      "type": "arxiv_paper",
+      "label": "*An approach to evaluation of common DNS misconfigurations*",
+      "url": "https://arxiv.org/abs/1711.05696",
+      "year": "2017",
+      "clusters": [
+        "protocols_dnssec"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_PROTOCOLS_DNSSEC.md"
+      ],
+      "subdomain": "DNS Misconfiguration",
+      "method": "Automated testing methodology across popular, academic, and ccTLD zones",
+      "metric": "Quantifies notable misconfiguration rates; fixing a small NS subset improves stability & security broadly",
+      "modules": "`FaultReport`, `DnssecPath`"
+    },
+    {
+      "id": "arxiv:1804.06316",
+      "type": "arxiv_paper",
+      "label": "*Fast Flux Service Network Detection via Data Mining on Passive DNS Traffic*",
+      "url": "https://arxiv.org/abs/1804.06316",
+      "year": "2018",
+      "clusters": [
+        "tunneling_dga",
+        "graph_kg"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_TUNNELING_DGA.md",
+        "ARXIV_CLUSTER_GRAPH_KG.md"
+      ],
+      "subdomain": "Passive DNS / Fast-Flux",
+      "method": "Normalized [0,1] static (e.g. IP-dispersion $d_{IP}$) + history-based rotation/TTL metrics",
+      "metric": "Detected all target FFSNs w/ very low FPR; uncovered **Dark Cloud** & **SandiFlux**",
+      "modules": "`ScaleIntel`, `Intelligence`, `GraphIntel`"
+    },
+    {
+      "id": "arxiv:1805.08426",
+      "type": "arxiv_paper",
+      "label": "*A Survey on Malicious Domains Detection through DNS Data Analysis*",
+      "url": "https://arxiv.org/abs/1805.08426",
+      "year": "2018",
+      "clusters": [
+        "graph_kg"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_GRAPH_KG.md"
+      ],
+      "subdomain": "Survey / Taxonomy",
+      "method": "3-axis taxonomy: DNS data sources & enrichment, analysis methods (incl. graph/pDNS), evaluation metrics",
+      "metric": "Systematizes TPR/FPR, precision, F-measure, ground-truth & validation pitfalls",
+      "modules": "`Intelligence`, `GraphIntel`, `ScaleIntel`"
+    },
+    {
+      "id": "arxiv:1811.08705",
+      "type": "arxiv_paper",
+      "label": "*Inline Detection of Domain Generation Algorithms with Context-Sensitive Word Embeddings*",
+      "url": "https://arxiv.org/abs/1811.08705",
+      "year": "2018",
+      "clusters": [
+        "tunneling_dga"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_TUNNELING_DGA.md"
+      ],
+      "subdomain": "Dictionary DGA",
+      "method": "Pre-trained context-sensitive word embeddings + FC classifier",
+      "metric": "*matsnu*: 89.5% DR @ 0.1% FPR (30 samples); 91.2% DR @ 0.01% FPR (90 samples)",
+      "modules": "`DnsMath`, `ThreatEngine`"
+    },
+    {
+      "id": "arxiv:1903.07293",
+      "type": "arxiv_paper",
+      "label": "*Heterogeneous Graph Attention Network* (*HAN*)",
+      "url": "https://arxiv.org/abs/1903.07293",
+      "year": "2019",
+      "clusters": [
+        "graph_kg"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_GRAPH_KG.md"
+      ],
+      "subdomain": "Heterogeneous GNN",
+      "method": "Dual-level attention: node-level + semantic (meta-path) attention",
+      "metric": "Outperforms DeepWalk, metapath2vec, GCN, GAT on Micro-F1, Macro-F1, NMI (ACM/DBLP/IMDB)",
+      "modules": "`GraphIntel`"
+    },
+    {
+      "id": "arxiv:1906.09682",
+      "type": "arxiv_paper",
+      "label": "Encrypted DNS / WF",
+      "url": "https://arxiv.org/abs/1906.09682",
+      "year": "1906",
+      "clusters": [
+        "baseline"
+      ],
+      "sources": [
+        "ARXIV_RESEARCH.md"
+      ],
+      "subdomain": "",
+      "method": "*Encrypted DNS \u2192 Privacy? A Traffic Analysis Perspective*",
+      "metric": "",
+      "modules": ""
+    },
+    {
+      "id": "arxiv:1907.01317",
+      "type": "arxiv_paper",
+      "label": "Encrypted DNS / Padding",
+      "url": "https://arxiv.org/abs/1907.01317",
+      "year": "1907",
+      "clusters": [
+        "baseline"
+      ],
+      "sources": [
+        "ARXIV_RESEARCH.md"
+      ],
+      "subdomain": "",
+      "method": "*Padding Ain't Enough: Assessing the Privacy Guarantees of Encrypted DNS*",
+      "metric": "",
+      "modules": ""
+    },
+    {
+      "id": "arxiv:1909.01590",
+      "type": "arxiv_paper",
+      "label": "*HinDom: A Robust Malicious Domain Detection System based on Heterogeneous Information Network with Transductive Classification*",
+      "url": "https://arxiv.org/abs/1909.01590",
+      "year": "2019",
+      "clusters": [
+        "graph_kg"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_GRAPH_KG.md"
+      ],
+      "subdomain": "Heterogeneous DNS Graph",
+      "method": "HIN (client, domain, IP) + 6 meta-paths + transductive classification",
+      "metric": "90% labels: ACC **0.9960**, F1 **0.9902**; 10% labels: ACC **0.9626**, F1 **0.9116**",
+      "modules": "`GraphIntel`, `Intelligence`"
+    },
+    {
+      "id": "arxiv:1909.07099",
+      "type": "arxiv_paper",
+      "label": "*Encrypted and Covert DNS Queries for Botnets: Challenges and Countermeasures*",
+      "url": "https://arxiv.org/abs/1909.07099",
+      "year": "2019",
+      "clusters": [
+        "tunneling_dga"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_TUNNELING_DGA.md"
+      ],
+      "subdomain": "Covert / Encrypted DNS",
+      "method": "Threat analysis of DGA & C2 over encrypted/covert DNS channels",
+      "metric": "Maps visibility loss from encrypted DNS and outlines traffic-analysis mitigations",
+      "modules": "`StatDetect`, `ThreatEngine`"
+    },
+    {
+      "id": "arxiv:1909.07539",
+      "type": "arxiv_paper",
+      "label": "*ShamFinder: An Automated Framework for Detecting IDN Homographs*",
+      "url": "https://arxiv.org/abs/1909.07539",
+      "year": "2019",
+      "clusters": [
+        "tunneling_dga"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_TUNNELING_DGA.md"
+      ],
+      "subdomain": "IDN Homograph",
+      "method": "Automated homoglyph database construction + active DNS probing",
+      "metric": "Automates detection of lookalike Unicode/Punycode brand homographs",
+      "modules": "`ThreatEngine`, `SubdomainDsl`"
+    },
+    {
+      "id": "arxiv:1909.11601",
+      "type": "arxiv_paper",
+      "label": "*PDoT: Private DNS-over-TLS with TEE Support*",
+      "url": "https://arxiv.org/abs/1909.11601",
+      "year": "2019",
+      "clusters": [
+        "protocols_dnssec"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_PROTOCOLS_DNSSEC.md"
+      ],
+      "subdomain": "Encrypted DNS (DoT)",
+      "method": "Recursive resolver inside a TEE (e.g., Intel SGX) with remote attestation",
+      "metric": "Latency & throughput comparable to Unbound while enabling cryptographic resolver verification",
+      "modules": "`Transport`, `OdohLeakModels`"
+    },
+    {
+      "id": "arxiv:2001.08901",
+      "type": "arxiv_paper",
+      "label": "Resolvers / Decentralization",
+      "url": "https://arxiv.org/abs/2001.08901",
+      "year": "2001",
+      "clusters": [
+        "baseline"
+      ],
+      "sources": [
+        "ARXIV_RESEARCH.md"
+      ],
+      "subdomain": "",
+      "method": "*K-resolver: Towards Decentralizing Encrypted DNS Resolution*",
+      "metric": "",
+      "modules": ""
+    },
+    {
+      "id": "arxiv:2002.09055",
+      "type": "arxiv_paper",
+      "label": "Resolvers / Ecosystem",
+      "url": "https://arxiv.org/abs/2002.09055",
+      "year": "2002",
+      "clusters": [
+        "baseline"
+      ],
+      "sources": [
+        "ARXIV_RESEARCH.md"
+      ],
+      "subdomain": "",
+      "method": "*D-DNS: Towards Re-Decentralizing the DNS*",
+      "metric": "",
+      "modules": ""
+    },
+    {
+      "id": "arxiv:2003.06344",
+      "type": "arxiv_paper",
+      "label": "*Automating Botnet Detection with Graph Neural Networks*",
+      "url": "https://arxiv.org/abs/2003.06344",
+      "year": "2003",
+      "clusters": [
+        "baseline",
+        "graph_kg"
+      ],
+      "sources": [
+        "ARXIV_RESEARCH.md",
+        "ARXIV_CLUSTER_GRAPH_KG.md"
+      ],
+      "subdomain": "Botnet Topology GNN",
+      "method": "Deep multi-layer GNN capturing hierarchical C2 & fast-mixing P2P structures",
+      "metric": "C2 DET **99.03%** (FP 0.01); P2P DET **99.51%** (FP 0.01); vs. LR C2 DET 3.18%",
+      "modules": "`GraphIntel`, `ScaleIntel`"
+    },
+    {
+      "id": "arxiv:2003.12805",
+      "type": "arxiv_paper",
+      "label": "DGA / Dictionary DL",
+      "url": "https://arxiv.org/abs/2003.12805",
+      "year": "2003",
+      "clusters": [
+        "baseline"
+      ],
+      "sources": [
+        "ARXIV_RESEARCH.md"
+      ],
+      "subdomain": "",
+      "method": "*Real-Time Detection of Dictionary DGA Network Traffic using Deep Learning* (Bilbo)",
+      "metric": "",
+      "modules": ""
+    },
+    {
+      "id": "arxiv:2006.03566",
+      "type": "arxiv_paper",
+      "label": "*PASSVM: A Highly Accurate Online Fast Flux Detection System*",
+      "url": "https://arxiv.org/abs/2006.03566",
+      "year": "2020",
+      "clusters": [
+        "tunneling_dga"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_TUNNELING_DGA.md"
+      ],
+      "subdomain": "Fast-Flux",
+      "method": "Online SVM (RBF) / MLP using DNS response + Censys + GeoIP",
+      "metric": "99.557% accuracy, <18 ms detection latency",
+      "modules": "`ThreatEngine`, `ChainTools`"
+    },
+    {
+      "id": "arxiv:2006.06122",
+      "type": "arxiv_paper",
+      "label": "Tunneling / DL",
+      "url": "https://arxiv.org/abs/2006.06122",
+      "year": "2006",
+      "clusters": [
+        "baseline"
+      ],
+      "sources": [
+        "ARXIV_RESEARCH.md"
+      ],
+      "subdomain": "",
+      "method": "*DNS Tunneling: A Deep Learning based Lexicographical Detection Approach*",
+      "metric": "",
+      "modules": ""
+    },
+    {
+      "id": "arxiv:2008.03820",
+      "type": "arxiv_paper",
+      "label": "*Spectral Algorithms for Community Detection in Directed Networks* (*D-SCORE*)",
+      "url": "https://arxiv.org/abs/2008.03820",
+      "year": "2020",
+      "clusters": [
+        "graph_kg"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_GRAPH_KG.md"
+      ],
+      "subdomain": "Directed Spectral Clustering",
+      "method": "Directed-DCBM singular-vector ratio embeddings + core-node attachment",
+      "metric": "First theoretical guarantees for D-SCORE under degree heterogeneity",
+      "modules": "`GraphIntel`"
+    },
+    {
+      "id": "arxiv:2008.06430",
+      "type": "arxiv_paper",
+      "label": "*Privacy Preserving Passive DNS* (*PRESERVE DNS*)",
+      "url": "https://arxiv.org/abs/2008.06430",
+      "year": "2020",
+      "clusters": [
+        "graph_kg"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_GRAPH_KG.md"
+      ],
+      "subdomain": "Secure pDNS Storage",
+      "method": "Hyperledger Fabric permissioned ledger for immutable historical pDNS records",
+      "metric": "Stable read/query latency from **10 to 1,000,000** records vs. linear PostgreSQL growth",
+      "modules": "`ScaleIntel`, `SiemExport`"
+    },
+    {
+      "id": "arxiv:2009.08006",
+      "type": "arxiv_paper",
+      "label": "*Improving Homograph Attack Classification*",
+      "url": "https://arxiv.org/abs/2009.08006",
+      "year": "2020",
+      "clusters": [
+        "tunneling_dga"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_TUNNELING_DGA.md"
+      ],
+      "subdomain": "IDN Homograph",
+      "method": "Single-char SSIM visual features + N-gram features + ensemble",
+      "metric": "Combines visual similarity and lexical n-grams to cut homograph classification errors",
+      "modules": "`DnsMath`, `ThreatEngine`"
+    },
+    {
+      "id": "arxiv:2010.04777",
+      "type": "arxiv_paper",
+      "label": "*A Graph Neural Network Approach for Scalable and Dynamic IP Similarity in Enterprise Networks*",
+      "url": "https://arxiv.org/abs/2010.04777",
+      "year": "2020",
+      "clusters": [
+        "graph_kg"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_GRAPH_KG.md"
+      ],
+      "subdomain": "Inductive Network GNN",
+      "method": "GNN node embeddings over raw enterprise flow graphs (incl. local/root DNS)",
+      "metric": "Inductive embeddings generalize to unseen (OOV) IPs & group local/root DNS roles",
+      "modules": "`GraphIntel`, `ScaleIntel`"
+    },
+    {
+      "id": "arxiv:2011.10121",
+      "type": "arxiv_paper",
+      "label": "Encrypted DNS / ODoH",
+      "url": "https://arxiv.org/abs/2011.10121",
+      "year": "2011",
+      "clusters": [
+        "baseline"
+      ],
+      "sources": [
+        "ARXIV_RESEARCH.md"
+      ],
+      "subdomain": "",
+      "method": "*Oblivious DNS over HTTPS (ODoH): A Practical Privacy Enhancement to DNS*",
+      "metric": "",
+      "modules": ""
+    },
+    {
+      "id": "arxiv:2012.01946",
+      "type": "arxiv_paper",
+      "label": "Takeover / Web",
+      "url": "https://arxiv.org/abs/2012.01946",
+      "year": "2012",
+      "clusters": [
+        "baseline"
+      ],
+      "sources": [
+        "ARXIV_RESEARCH.md"
+      ],
+      "subdomain": "",
+      "method": "*Can I Take Your Subdomain? Exploring Related-Domain Attacks in the Modern Web*",
+      "metric": "",
+      "modules": ""
+    },
+    {
+      "id": "arxiv:2012.13604",
+      "type": "arxiv_paper",
+      "label": "*DNS Typo-squatting Domain Detection: A Data Analytics & Machine Learning Based Approach*",
+      "url": "https://arxiv.org/abs/2012.13604",
+      "year": "2020",
+      "clusters": [
+        "tunneling_dga"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_TUNNELING_DGA.md"
+      ],
+      "subdomain": "Typosquatting",
+      "method": "8 lexical features + K-means + 5-model majority-vote ensemble",
+      "metric": "Cuts flagged false-positive suspicious domains by nearly 5\u00d7",
+      "modules": "`DnsMath`, `FilterEngine`, `ThreatEngine`"
+    },
+    {
+      "id": "arxiv:2102.08332",
+      "type": "arxiv_paper",
+      "label": "*Domain Name Encryption Is Not Enough: Privacy Leakage via IP-based Website Fingerprinting*",
+      "url": "https://arxiv.org/abs/2102.08332",
+      "year": "2021",
+      "clusters": [
+        "protocols_dnssec"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_PROTOCOLS_DNSSEC.md"
+      ],
+      "subdomain": "Encrypted DNS / WF",
+      "method": "IP-based WF using multi-domain resource-loading structures despite DoT/DoH/ECH",
+      "metric": "Identifies visited websites at scale from destination IPs even with full domain-name encryption",
+      "modules": "`OdohLeakModels`, `DohClient`"
+    },
+    {
+      "id": "arxiv:2104.13785",
+      "type": "arxiv_paper",
+      "label": "*Mutualized oblivious DNS ($\\mu$ODNS): Hiding a tree in the wild forest*",
+      "url": "https://arxiv.org/abs/2104.13785",
+      "year": "2021",
+      "clusters": [
+        "protocols_dnssec"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_PROTOCOLS_DNSSEC.md"
+      ],
+      "subdomain": "Oblivious DNS",
+      "method": "Multi-relay anonymization routing through dedicated + mutually shared relays",
+      "metric": "Hides user identity even when an unknown subset of relays colludes with the target resolver; PoC matches relay baselines",
+      "modules": "`Odoh`, `OdohLeakModels`"
+    },
+    {
+      "id": "arxiv:2109.01104",
+      "type": "arxiv_paper",
+      "label": "Amplification / IXP",
+      "url": "https://arxiv.org/abs/2109.01104",
+      "year": "2021",
+      "clusters": [
+        "baseline"
+      ],
+      "sources": [
+        "ARXIV_RESEARCH.md"
+      ],
+      "subdomain": "",
+      "method": "*The Far Side of DNS Amplification: Tracing the DDoS Attack Ecosystem from the Internet Core*",
+      "metric": "",
+      "modules": ""
+    },
+    {
+      "id": "arxiv:2109.08783",
+      "type": "arxiv_paper",
+      "label": "DNSSEC / Rollover",
+      "url": "https://arxiv.org/abs/2109.08783",
+      "year": "2021",
+      "clusters": [
+        "baseline"
+      ],
+      "sources": [
+        "ARXIV_RESEARCH.md"
+      ],
+      "subdomain": "",
+      "method": "2021 (v2 2024)",
+      "metric": "",
+      "modules": ""
+    },
+    {
+      "id": "arxiv:2110.02224",
+      "type": "arxiv_paper",
+      "label": "*Transparent Forwarders: An Unnoticed Component of the Open DNS Infrastructure*",
+      "url": "https://arxiv.org/abs/2110.02224",
+      "year": "2021",
+      "clusters": [
+        "automation_ops"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_AUTOMATION_OPS.md"
+      ],
+      "subdomain": "Open Resolver Measurement",
+      "method": "Internet-scale ODNS scanning distinguishing source-IP-preserving transparent forwarders",
+      "metric": "Transparent forwarders = 26% (~563K) of ODNS (vs. 72% recursive ~1.5M, 2% other ~32K); 80% of India's ODNS",
+      "modules": "`ResolverIntel`, `Monitor`, `ThreatEngine`"
+    },
+    {
+      "id": "arxiv:2111.07093",
+      "type": "arxiv_paper",
+      "label": "*AttacKG: Constructing Technique Knowledge Graph from Cyber Threat Intelligence Reports*",
+      "url": "https://arxiv.org/abs/2111.07093",
+      "year": "2021",
+      "clusters": [
+        "graph_kg"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_GRAPH_KG.md"
+      ],
+      "subdomain": "CTI Knowledge Graph",
+      "method": "Dependency-graph extraction + MITRE ATT&CK alignment + TKG aggregation",
+      "metric": "Entity F1 **0.887**, Relation F1 **0.896**, Technique F1 **0.789**; **1,515** reports \u2192 **28,262** TTPs, **8,393** IOCs",
+      "modules": "`SiemExport`, `Intelligence`"
+    },
+    {
+      "id": "arxiv:2202.07883",
+      "type": "arxiv_paper",
+      "label": "*CGraph: Graph Based Extensible Predictive Domain Threat Intelligence Platform*",
+      "url": "https://arxiv.org/abs/2202.07883",
+      "year": "2022",
+      "clusters": [
+        "graph_kg"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_GRAPH_KG.md"
+      ],
+      "subdomain": "Predictive DNS KG",
+      "method": "On-the-fly heterogeneous DNS graph (A, NS, MX, SOA, CNAME) + pDNS + belief propagation",
+      "metric": "Real-time graph construction & predictive inference from sparse seeds (exact table in PDF)",
+      "modules": "`Intelligence`, `GraphIntel`, `SiemExport`"
+    },
+    {
+      "id": "arxiv:2203.07806",
+      "type": "arxiv_paper",
+      "label": "Encrypted DNS / QUIC",
+      "url": "https://arxiv.org/abs/2203.07806",
+      "year": "2022",
+      "clusters": [
+        "baseline"
+      ],
+      "sources": [
+        "ARXIV_RESEARCH.md"
+      ],
+      "subdomain": "",
+      "method": "*You get PADDING, everybody gets PADDING! You get privacy? Evaluating practical QUIC website fingerprinting protections for the masses*",
+      "metric": "",
+      "modules": ""
+    },
+    {
+      "id": "arxiv:2204.03975",
+      "type": "arxiv_paper",
+      "label": "*Measurement and characterization of DNS over HTTPS traffic*",
+      "url": "https://arxiv.org/abs/2204.03975",
+      "year": "2022",
+      "clusters": [
+        "protocols_dnssec"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_PROTOCOLS_DNSSEC.md"
+      ],
+      "subdomain": "Encrypted DNS (DoH)",
+      "method": "Empirical survey of DoH deployments, overhead, and traffic pattern traits",
+      "metric": "Measures DoH protocol overhead and demonstrates flow-level detectability via communication patterns",
+      "modules": "`DohClient`, `Transport`"
+    },
+    {
+      "id": "arxiv:2205.00746",
+      "type": "arxiv_paper",
+      "label": "*Measuring DNS over TCP in the Era of Increasing DNS Response Sizes: A View from the Edge*",
+      "url": "https://arxiv.org/abs/2205.00746",
+      "year": "2022",
+      "clusters": [
+        "automation_ops"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_AUTOMATION_OPS.md"
+      ],
+      "subdomain": "Transport / DoTCP Measurement",
+      "method": "Edge-to-recursive DoTCP vs. DoUDP latency, failure rate, and TCP optimization survey",
+      "metric": "DoTCP relative latency increase <37% for most resolvers; quantifies fallback timeouts & TCP Fast Open/reuse",
+      "modules": "`QueryControl`, `Transport`, `DnssecPath`"
+    },
+    {
+      "id": "arxiv:2205.01932",
+      "type": "arxiv_paper",
+      "label": "*Early Detection of Spam Domains with Passive DNS and SPF*",
+      "url": "https://arxiv.org/abs/2205.01932",
+      "year": "2022",
+      "clusters": [
+        "graph_kg"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_GRAPH_KG.md"
+      ],
+      "subdomain": "Passive DNS / Early Warning",
+      "method": "Near-real-time pDNS + TXT/SPF configuration profiles on newly registered domains",
+      "metric": "Flags spam domains from as little as **1 DNS query** pre-campaign w/ low FPR",
+      "modules": "`Intelligence`, `ScaleIntel`"
+    },
+    {
+      "id": "arxiv:2205.06085",
+      "type": "arxiv_paper",
+      "label": "Poisoning / Cross-Layer",
+      "url": "https://arxiv.org/abs/2205.06085",
+      "year": "2022",
+      "clusters": [
+        "baseline"
+      ],
+      "sources": [
+        "ARXIV_RESEARCH.md"
+      ],
+      "subdomain": "",
+      "method": "*From IP to transport and beyond: cross-layer attacks against applications*",
+      "metric": "",
+      "modules": ""
+    },
+    {
+      "id": "arxiv:2207.06641",
+      "type": "arxiv_paper",
+      "label": "*A DNS Tunnel Sliding Window Differential Detection Method Based on Normal Distribution Reasonable Range Filtering*",
+      "url": "https://arxiv.org/abs/2207.06641",
+      "year": "2022",
+      "clusters": [
+        "tunneling_dga"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_TUNNELING_DGA.md"
+      ],
+      "subdomain": "Tunneling",
+      "method": "Normal-distribution range curve + sliding window differential",
+      "metric": "Detects unknown high-frequency DNS tunnels without labeled training data",
+      "modules": "`StatDetect`, `FilterEngine`"
+    },
+    {
+      "id": "arxiv:2208.04999",
+      "type": "arxiv_paper",
+      "label": "2022 (rev. 2025)",
+      "url": "https://arxiv.org/abs/2208.04999",
+      "year": "2022",
+      "clusters": [
+        "automation_ops"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_AUTOMATION_OPS.md"
+      ],
+      "subdomain": "",
+      "method": "*Global Measurements of the Availability and Response Times of Public Encrypted DNS Resolvers*",
+      "metric": "",
+      "modules": ""
+    },
+    {
+      "id": "arxiv:2209.09603",
+      "type": "arxiv_paper",
+      "label": "*Detecting and Measuring Security Risks of Hosting-Based Dangling Domains*",
+      "url": "https://arxiv.org/abs/2209.09603",
+      "year": "2022",
+      "clusters": [
+        "baseline"
+      ],
+      "sources": [
+        "ARXIV_RESEARCH.md"
+      ],
+      "subdomain": "",
+      "method": "Jianjun Chen et al.",
+      "metric": "",
+      "modules": ""
+    },
+    {
+      "id": "arxiv:2211.14196",
+      "type": "arxiv_paper",
+      "label": "*Post-Quantum Signatures in DNSSEC via Request-Based Fragmentation* (ARRF)",
+      "url": "https://arxiv.org/abs/2211.14196",
+      "year": "2022",
+      "clusters": [
+        "baseline"
+      ],
+      "sources": [
+        "ARXIV_RESEARCH.md"
+      ],
+      "subdomain": "",
+      "method": "Goertzen & Stebila",
+      "metric": "",
+      "modules": ""
+    },
+    {
+      "id": "arxiv:2212.08879",
+      "type": "arxiv_paper",
+      "label": "*Study on Domain Name System (DNS) Abuse: Technical Report*",
+      "url": "https://arxiv.org/abs/2212.08879",
+      "year": "2022",
+      "clusters": [
+        "tunneling_dga"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_TUNNELING_DGA.md"
+      ],
+      "subdomain": "Domain Lifecycle / Abuse",
+      "method": "Standardized DNS abuse taxonomy & empirical registrar/TLD study",
+      "metric": "Formalizes maliciously registered vs. compromised domain distinction",
+      "modules": "`ThreatEngine`, `ChainTools`"
+    },
+    {
+      "id": "arxiv:2212.10388",
+      "type": "arxiv_paper",
+      "label": "*ThreatKG: An AI-Powered System for Automated Open-Source Cyber Threat Intelligence Gathering and Management*",
+      "url": "https://arxiv.org/abs/2212.10388",
+      "year": "2022",
+      "clusters": [
+        "graph_kg",
+        "automation_ops"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_GRAPH_KG.md",
+        "ARXIV_CLUSTER_AUTOMATION_OPS.md"
+      ],
+      "subdomain": "CTI Knowledge Graph Automation",
+      "method": "AI-powered OSINT ingestion + NER/relation extraction with data programming",
+      "metric": "Relation extraction F1 = 85% (up from 79% w/o data programming); >347K entities, >1.73M relations; daily updates <30 s",
+      "modules": "`ThreatFeeds`, `GraphIntel`, `Store`"
+    },
+    {
+      "id": "arxiv:2305.00790",
+      "type": "arxiv_paper",
+      "label": "*DNS Privacy with Speed? Evaluating DNS over QUIC and its Impact on Web Performance*",
+      "url": "https://arxiv.org/abs/2305.00790",
+      "year": "2023",
+      "clusters": [
+        "protocols_dnssec"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_PROTOCOLS_DNSSEC.md"
+      ],
+      "subdomain": "Encrypted DNS (DoQ)",
+      "method": "Distributed multi-vantage-point measurement of DoQ vs. DoH vs. DoUDP",
+      "metric": "Up to 10% faster page loads than DoH on simple pages; only ~2% slower than plaintext DoUDP on complex pages",
+      "modules": "`Transport`, `Odoh`"
+    },
+    {
+      "id": "arxiv:2307.02614",
+      "type": "arxiv_paper",
+      "label": "*Information-Based Heavy Hitters for Real-Time DNS Data Exfiltration Detection and Prevention*",
+      "url": "https://arxiv.org/abs/2307.02614",
+      "year": "2023",
+      "clusters": [
+        "tunneling_dga"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_TUNNELING_DGA.md"
+      ],
+      "subdomain": "Real-Time Exfiltration",
+      "method": "Streaming `ibHH` sketch estimating info transmitted per e2LD",
+      "metric": ">250B DNS queries; detects down to 0.7 B/s exfil at <0.004 FPR, O(1) memory/query",
+      "modules": "`DnsMath`, `StatDetect`, `FilterEngine`"
+    },
+    {
+      "id": "arxiv:2308.11754",
+      "type": "arxiv_paper",
+      "label": "*Multi-Instance Adversarial Attack on GNN-Based Malicious Domain Detection* (*MintA*)",
+      "url": "https://arxiv.org/abs/2308.11754",
+      "year": "2023",
+      "clusters": [
+        "graph_kg"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_GRAPH_KG.md"
+      ],
+      "subdomain": "Adversarial Graph Security",
+      "method": "Black-box inference-time multi-instance feature/edge perturbation on Domain Maliciousness Graphs",
+      "metric": "Attack Success Rate (ASR) **> 80%** against GNN-based MDD models",
+      "modules": "`GraphIntel`, `Intelligence`, `ScaleIntel`"
+    },
+    {
+      "id": "arxiv:2310.03202",
+      "type": "arxiv_paper",
+      "label": "*ResolverFuzz: Automated Discovery of DNS Resolver Vulnerabilities with Query-Response Fuzzing*",
+      "url": "https://arxiv.org/abs/2310.03202",
+      "year": "2023",
+      "clusters": [
+        "protocols_dnssec",
+        "automation_ops"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_PROTOCOLS_DNSSEC.md",
+        "ARXIV_CLUSTER_AUTOMATION_OPS.md"
+      ],
+      "subdomain": "Differential Testing & Fuzzing",
+      "method": "Constrained stateful PCFG + byte-mutation query-response fuzzing + differential testing",
+      "metric": "6 DNS implementations \u00d7 4 modes; 23 vulnerabilities found, 19 confirmed/fixed, 15 CVEs assigned",
+      "modules": "`ci/scan.sh`, `PoisonClassifier`, `ResolverEngine`, `ProtocolEngine`"
+    },
+    {
+      "id": "arxiv:2310.11325",
+      "type": "arxiv_paper",
+      "label": "*Detection of Malicious DNS-over-HTTPS Traffic: An Anomaly Detection Approach using Autoencoders*",
+      "url": "https://arxiv.org/abs/2310.11325",
+      "year": "2023",
+      "clusters": [
+        "protocols_dnssec"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_PROTOCOLS_DNSSEC.md"
+      ],
+      "subdomain": "Encrypted DNS (DoH)",
+      "method": "Unsupervised autoencoder anomaly detection on encrypted DoH traffic",
+      "metric": "Detects anomalous/malicious tunneling behavior hidden inside encrypted DoH channels",
+      "modules": "`DohClient`, `OdohLeakModels`"
+    },
+    {
+      "id": "arxiv:2403.15233",
+      "type": "arxiv_paper",
+      "label": "*Attacking with Something That Does Not Exist: 'Proof of Non-Existence' Can Exhaust DNS Resolver CPU*",
+      "url": "https://arxiv.org/abs/2403.15233",
+      "year": "2024",
+      "clusters": [
+        "protocols_dnssec"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_PROTOCOLS_DNSSEC.md"
+      ],
+      "subdomain": "DNSSEC / DoS (NSEC3)",
+      "method": "First comprehensive evaluation of NSEC3-encloser attack (CVE-2023-50868)",
+      "metric": "Up to 72\u00d7 CPU instruction spike despite RFC 5155 limits; 150 records/s causes 2.7%\u201330% benign request loss",
+      "modules": "`DnssecPath`, `Dnssec`, `FaultReport`"
+    },
+    {
+      "id": "arxiv:2403.19368",
+      "type": "arxiv_paper",
+      "label": "*Cloudy with a Chance of Cyberattacks: Dangling Resources Abuse on Cloud Platforms*",
+      "url": "https://arxiv.org/abs/2403.19368",
+      "year": "2024",
+      "clusters": [
+        "automation_ops"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_AUTOMATION_OPS.md"
+      ],
+      "subdomain": "Dangling DNS Longitudinal Abuse",
+      "method": "Multi-year longitudinal DNS & cloud-asset tracking of dangling resource lifecycles",
+      "metric": "20,904 real-life hijacked cloud resources; 33% persisted >65 days (others up to 15 days); 75% abused for Blackhat SEO",
+      "modules": "`Monitor`, `Store`, `ThreatFeeds`, `FrameworkAudit`"
+    },
+    {
+      "id": "arxiv:2404.19634",
+      "type": "arxiv_paper",
+      "label": "*DF Louvain: Fast Incrementally Expanding Approach for Community Detection on Dynamic Graphs*",
+      "url": "https://arxiv.org/abs/2404.19634",
+      "year": "2024",
+      "clusters": [
+        "graph_kg"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_GRAPH_KG.md"
+      ],
+      "subdomain": "Dynamic Communities",
+      "method": "Parallel Dynamic Frontier (DF) Louvain incremental degree/weight updates",
+      "metric": "**179\u00d7** faster than static, **7.2\u00d7** vs. ND, **5.3\u00d7** vs. DS Louvain (real dynamic graphs); **183\u00d7** on batch updates",
+      "modules": "`GraphIntel`, `ScaleIntel`"
+    },
+    {
+      "id": "arxiv:2405.04753",
+      "type": "arxiv_paper",
+      "label": "*AttacKG+: Boosting Attack Knowledge Graph Construction with Large Language Models*",
+      "url": "https://arxiv.org/abs/2405.04753",
+      "year": "2024",
+      "clusters": [
+        "graph_kg"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_GRAPH_KG.md"
+      ],
+      "subdomain": "LLM CTI Knowledge Graph",
+      "method": "4-module LLM pipeline (Rewriter, Parser, Identifier, Summarizer) w/ ICL",
+      "metric": "Entity/behavior F1 **~0.698** (vs. EXTRACTOR ~0.039); Technique F1 **~0.566** (vs. AttacKG ~0.258)",
+      "modules": "`SiemExport`, `Intelligence`"
+    },
+    {
+      "id": "arxiv:2405.19851",
+      "type": "arxiv_paper",
+      "label": "*Guardians of DNS Integrity: A Remote Method for Identifying DNSSEC Validators Across the Internet*",
+      "url": "https://arxiv.org/abs/2405.19851",
+      "year": "2024",
+      "clusters": [
+        "protocols_dnssec"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_PROTOCOLS_DNSSEC.md"
+      ],
+      "subdomain": "DNSSEC Measurement",
+      "method": "Internet-scale IPv4/IPv6 probing (1 valid + 7 deliberately misconfigured zones)",
+      "metric": "Open resolvers: <18% IPv4 & <38% IPv6 actually validate; closed validators: 37.4% IPv4 & 42.9% IPv6",
+      "modules": "`DnssecPath`, `FaultReport`, `PoisonClassifier`"
+    },
+    {
+      "id": "arxiv:2406.03133",
+      "type": "arxiv_paper",
+      "label": "*The Harder You Try, The Harder You Fail: The KeyTrap Denial-of-Service Algorithmic Complexity Attacks on DNSSEC*",
+      "url": "https://arxiv.org/abs/2406.03133",
+      "year": "2024",
+      "clusters": [
+        "protocols_dnssec"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_PROTOCOLS_DNSSEC.md"
+      ],
+      "subdomain": "DNSSEC / DoS (KeyTrap)",
+      "method": "Algorithmic complexity DoS exploiting multi-key/signature retries (CVE-2023-50387)",
+      "metric": "Single DNS packet causes up to 2,000,000\u00d7 CPU instruction spike, stalling resolvers up to 16 hours",
+      "modules": "`Dnssec`, `DnssecPath`, `FaultReport`"
+    },
+    {
+      "id": "arxiv:2407.02528",
+      "type": "arxiv_paper",
+      "label": "*Actionable Cyber Threat Intelligence using Knowledge Graphs and Large Language Models*",
+      "url": "https://arxiv.org/abs/2407.02528",
+      "year": "2024",
+      "clusters": [
+        "graph_kg"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_GRAPH_KG.md"
+      ],
+      "subdomain": "LLM CTI Knowledge Graph",
+      "method": "Open-source LLMs (Llama 2, Mistral 7B, Zephyr) + guidance/fine-tuning for triples",
+      "metric": "Fine-tuning & guidance outperform few-shot prompting; highlights KG link-prediction noise limits",
+      "modules": "`SiemExport`"
+    },
+    {
+      "id": "arxiv:2408.03287",
+      "type": "arxiv_paper",
+      "label": "*Malicious Internet Entity Detection Using Local Graph Inference* (*HMILnet*)",
+      "url": "https://arxiv.org/abs/2408.03287",
+      "year": "2024",
+      "clusters": [
+        "graph_kg"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_GRAPH_KG.md"
+      ],
+      "subdomain": "Heterogeneous Graph / Local Inference",
+      "method": "Hierarchical Multiple Instance Learning (HMILnet) over local vertex neighborhoods",
+      "metric": "Up to **3\u00d7 accuracy improvement** over Probabilistic Threat Propagation (PTP) when adding rich local attributes",
+      "modules": "`GraphIntel`, `ScaleIntel`, `Intelligence`"
+    },
+    {
+      "id": "arxiv:2409.01887",
+      "type": "arxiv_paper",
+      "label": "*Detecting and Measuring Security Implications of Entangled Domain Verification in CDN*",
+      "url": "https://arxiv.org/abs/2409.01887",
+      "year": "2024",
+      "clusters": [
+        "automation_ops"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_AUTOMATION_OPS.md"
+      ],
+      "subdomain": "Subdomain Takeover / CDN Automation",
+      "method": "Automated `DVAHunter` crawler/detector for Absence/Entangled Domain Verification (DVA) in CDNs",
+      "metric": "39/45 major CDNs lacked proper verification; >332,700 vulnerable subdomains across ~89M Tranco Top-1M subdomains",
+      "modules": "`SubdomainScanner`, `FrameworkAudit`, `ThreatEngine`"
+    },
+    {
+      "id": "arxiv:2410.21723",
+      "type": "arxiv_paper",
+      "label": "*Fine-tuning Large Language Models for DGA and DNS Exfiltration Detection*",
+      "url": "https://arxiv.org/abs/2410.21723",
+      "year": "2024",
+      "clusters": [
+        "tunneling_dga"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_TUNNELING_DGA.md"
+      ],
+      "subdomain": "DGA / Exfiltration",
+      "method": "QLoRA fine-tuned Llama-3 8B on domain/exfiltration strings",
+      "metric": "~2.5M domains (59 families); ~98.6% known DGA, 80%\u201399.5% unknown DGA",
+      "modules": "`DnsMath`, `ThreatEngine`"
+    },
+    {
+      "id": "arxiv:2411.00352",
+      "type": "arxiv_paper",
+      "label": "*Typosquatting 3.0: Characterizing Squatting in Blockchain Naming Systems*",
+      "url": "https://arxiv.org/abs/2411.00352",
+      "year": "2024",
+      "clusters": [
+        "tunneling_dga"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_TUNNELING_DGA.md"
+      ],
+      "subdomain": "Squatting (Alt-DNS)",
+      "method": "Cross-chain squatting measurement (ENS, Unstoppable, ADAHandles)",
+      "metric": "4.9M names / 200M txs; targets 37% of top names; ~$1,790 avg loss/tx",
+      "modules": "`SubdomainDsl`, `ThreatEngine`"
+    },
+    {
+      "id": "arxiv:2411.03307",
+      "type": "arxiv_paper",
+      "label": "*LLMs for Domain Generation Algorithm Detection*",
+      "url": "https://arxiv.org/abs/2411.03307",
+      "year": "2024",
+      "clusters": [
+        "tunneling_dga"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_TUNNELING_DGA.md"
+      ],
+      "subdomain": "DGA (incl. Word-Based)",
+      "method": "Llama-3 8B ICL vs. SFT across 68 malware families",
+      "metric": "SFT: 94% accuracy, 4% FPR; outperforms attention-layer baselines on word DGAs",
+      "modules": "`DnsMath`, `ThreatEngine`"
+    },
+    {
+      "id": "arxiv:2411.07535",
+      "type": "arxiv_paper",
+      "label": "*Double-Signed Fragmented DNSSEC for Countering Quantum Threat*",
+      "url": "https://arxiv.org/abs/2411.07535",
+      "year": "2024",
+      "clusters": [
+        "protocols_dnssec"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_PROTOCOLS_DNSSEC.md"
+      ],
+      "subdomain": "Post-Quantum DNSSEC",
+      "method": "Dual classical + PQC signatures with application-layer RR fragmentation on OQS-BIND",
+      "metric": "Demonstrates viable interim dual-signed transition without prohibitive resolution overhead",
+      "modules": "`Dnssec`, `DnssecPath`, `Wire`"
+    },
+    {
+      "id": "arxiv:2411.09895",
+      "type": "arxiv_paper",
+      "label": "*Exploiting Cross-Layer Vulnerabilities: Off-Path Attacks on the TCP/IP Protocol Suite*",
+      "url": "https://arxiv.org/abs/2411.09895",
+      "year": "2024",
+      "clusters": [
+        "protocols_dnssec"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_PROTOCOLS_DNSSEC.md"
+      ],
+      "subdomain": "Off-Path / Cross-Layer",
+      "method": "Systematic analysis of IP/ICMP/TCP cross-layer interactions (CACM '25)",
+      "metric": "Shows how crafted ICMP errors, fragmentation, and IPID side-channels enable off-path hijacking & poisoning",
+      "modules": "`Wire`, `PoisonClassifier`, `Transport`"
+    },
+    {
+      "id": "arxiv:2411.10188",
+      "type": "arxiv_paper",
+      "label": "*Reachability Analysis of the Domain Name System*",
+      "url": "https://arxiv.org/abs/2411.10188",
+      "year": "2024",
+      "clusters": [
+        "automation_ops"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_AUTOMATION_OPS.md"
+      ],
+      "subdomain": "Formal Verification & Decidability",
+      "method": "Recursive communicating processes with timers, semigroup prefix-testable alphabet abstraction, generalized bisimulation \u2192 pushdown systems",
+      "metric": "First decision procedure for DNS verification; `2ExpTime` complexity; models amplification & rewrite blackholing",
+      "modules": "`StateMachine`, `ChainTools`, `FrameworkAudit`"
+    },
+    {
+      "id": "arxiv:2501.06912",
+      "type": "arxiv_paper",
+      "label": "*Efficient Phishing URL Detection Using Graph-based Machine Learning and Loopy Belief Propagation*",
+      "url": "https://arxiv.org/abs/2501.06912",
+      "year": "2025",
+      "clusters": [
+        "graph_kg"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_GRAPH_KG.md"
+      ],
+      "subdomain": "Phishing / Belief Propagation",
+      "method": "Heterogeneous graph (URL, domain, IP, auth NS) + damped LBP + adaptive edge potentials",
+      "metric": "**F1 up to 98.77%** on real-world phishing datasets",
+      "modules": "`GraphIntel`, `Intelligence`"
+    },
+    {
+      "id": "arxiv:2501.13540",
+      "type": "arxiv_paper",
+      "label": "*POPS: From History to Mitigation of DNS Cache Poisoning Attacks*",
+      "url": "https://arxiv.org/abs/2501.13540",
+      "year": "2025",
+      "clusters": [
+        "protocols_dnssec"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_PROTOCOLS_DNSSEC.md"
+      ],
+      "subdomain": "Cache Poisoning Defense",
+      "method": "IPS module with 3 detection rules + DNS `TC`-flag mitigation",
+      "metric": "Cuts attack success rate to 0.0076%; 20%\u201350% runtime & 5%\u201310% packets vs. Snort/Suricata; 0 FP/FN after mitigation trigger",
+      "modules": "`Wire`, `Transport`, `PoisonClassifier`, `PoisonProof`"
+    },
+    {
+      "id": "arxiv:2502.05763",
+      "type": "arxiv_paper",
+      "label": "*Public DNS Resolvers Meet Content Delivery Networks: A Performance Assessment of the Interplay*",
+      "url": "https://arxiv.org/abs/2502.05763",
+      "year": "2025",
+      "clusters": [
+        "automation_ops"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_AUTOMATION_OPS.md"
+      ],
+      "subdomain": "Resolver / CDN / ECS Measurement",
+      "method": "Active measurement of Google, OpenDNS, Cloudflare, Quad9 vs. ISP resolvers across IPv4/IPv6 & ECS",
+      "metric": "Google/OpenDNS closed CDN mapping gap (lower raw cache hit rates vs. Cloudflare/Quad9); Quad9 lagged on 3/4 CDNs; IPv6 penalty stayed just below Happy Eyeballs fallback",
+      "modules": "`QueryControl`, `Monitor`, `PoisonClassifier`"
+    },
+    {
+      "id": "arxiv:2502.09549",
+      "type": "arxiv_paper",
+      "label": "*Registration, Detection, and Deregistration: Analyzing DNS Abuse for Phishing Attacks*",
+      "url": "https://arxiv.org/abs/2502.09549",
+      "year": "2025",
+      "clusters": [
+        "tunneling_dga",
+        "graph_kg"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_TUNNELING_DGA.md",
+        "ARXIV_CLUSTER_GRAPH_KG.md"
+      ],
+      "subdomain": "Longitudinal DNS Abuse",
+      "method": "39-month lifecycle tracking via 30-min DNS crawler across 1,258 TLDs",
+      "metric": "**690,502** phishing domains; **66.1%** maliciously registered; avg **11.5 days** active post-detection",
+      "modules": "`ScaleIntel`, `Intelligence`, `SiemExport`"
+    },
+    {
+      "id": "arxiv:2503.20554",
+      "type": "arxiv_paper",
+      "label": "*LACeS: An Open, Fast, Responsible, and Efficient Longitudinal Anycast Census System*",
+      "url": "https://arxiv.org/abs/2503.20554",
+      "year": "2025",
+      "clusters": [
+        "automation_ops"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_AUTOMATION_OPS.md"
+      ],
+      "subdomain": "Anycast DNS Measurement",
+      "method": "Distributed multi-protocol probing (DNS/UDP, TCP SYN/ACK, IPv6) with latency & TP/TN/FP/FN validation",
+      "metric": "17+ months of daily censuses; 32-node global testbed; >60% of detected anycast IPs cross-checked against operator ground truth",
+      "modules": "`Monitor`, `QueryControl`, `Topology`"
+    },
+    {
+      "id": "arxiv:2503.22406",
+      "type": "arxiv_paper",
+      "label": "*Training Large Language Models for Advanced Typosquatting Detection*",
+      "url": "https://arxiv.org/abs/2503.22406",
+      "year": "2025",
+      "clusters": [
+        "tunneling_dga"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_TUNNELING_DGA.md"
+      ],
+      "subdomain": "Typosquatting",
+      "method": "Fine-tuned Phi-4 14B on char-level transforms & heuristics",
+      "metric": "~98% accuracy detecting advanced typosquatting domain schemes",
+      "modules": "`SubdomainDsl`, `ThreatEngine`"
+    },
+    {
+      "id": "arxiv:2504.09200",
+      "type": "arxiv_paper",
+      "label": "*A Datagram Extension to DNS over QUIC: Proven Resource Conservation in the Internet of Things*",
+      "url": "https://arxiv.org/abs/2504.09200",
+      "year": "2025",
+      "clusters": [
+        "protocols_dnssec"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_PROTOCOLS_DNSSEC.md"
+      ],
+      "subdomain": "Encrypted DNS (DoQ)",
+      "method": "Datagram-based delivery mode extension to DoQ for constrained IoT devices",
+      "metric": "Empirically reduces memory, CPU, signaling, and power usage while preserving DoQ functionality",
+      "modules": "`Transport`, `Wire`"
+    },
+    {
+      "id": "arxiv:2505.09843",
+      "type": "arxiv_paper",
+      "label": "2025 (rev. 2026)",
+      "url": "https://arxiv.org/abs/2505.09843",
+      "year": "2025",
+      "clusters": [
+        "automation_ops"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_AUTOMATION_OPS.md"
+      ],
+      "subdomain": "",
+      "method": "*Automated Alert Classification and Triage (AACT): An Intelligent System for the Prioritisation of Cybersecurity Alerts*",
+      "metric": "",
+      "modules": ""
+    },
+    {
+      "id": "arxiv:2505.22220",
+      "type": "arxiv_paper",
+      "label": "Tunneling / Sequence",
+      "url": "https://arxiv.org/abs/2505.22220",
+      "year": "2025",
+      "clusters": [
+        "baseline"
+      ],
+      "sources": [
+        "ARXIV_RESEARCH.md"
+      ],
+      "subdomain": "",
+      "method": "*Domainator: Detecting and Identifying DNS-Tunneling Malware Using Metadata Sequences*",
+      "metric": "",
+      "modules": ""
+    },
+    {
+      "id": "arxiv:2506.19943",
+      "type": "arxiv_paper",
+      "label": "*Quantum-Resistant Domain Name System: A Comprehensive System-Level Study*",
+      "url": "https://arxiv.org/abs/2506.19943",
+      "year": "2025",
+      "clusters": [
+        "protocols_dnssec"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_PROTOCOLS_DNSSEC.md"
+      ],
+      "subdomain": "Post-Quantum DNS",
+      "method": "Unified `PQC-DNS` framework across DNSSEC, DoT, and DoH (BIND9 + TLS 1.3 + OQS)",
+      "metric": "Contrasts lattice primitives (practical latency) vs. hash-based SPHINCS+ (severe size/overhead); flags downgrade & amp risks",
+      "modules": "`DnssecPath`, `Transport`, `DohClient`, `Wire`"
+    },
+    {
+      "id": "arxiv:2507.09301",
+      "type": "arxiv_paper",
+      "label": "DNSSEC / PQC Eval",
+      "url": "https://arxiv.org/abs/2507.09301",
+      "year": "2025",
+      "clusters": [
+        "baseline"
+      ],
+      "sources": [
+        "ARXIV_RESEARCH.md"
+      ],
+      "subdomain": "",
+      "method": "*Implementing and Evaluating Post-Quantum DNSSEC in CoreDNS*",
+      "metric": "",
+      "modules": ""
+    },
+    {
+      "id": "arxiv:2507.10267",
+      "type": "arxiv_paper",
+      "label": "Tunneling / Survey & ML",
+      "url": "https://arxiv.org/abs/2507.10267",
+      "year": "2025",
+      "clusters": [
+        "baseline"
+      ],
+      "sources": [
+        "ARXIV_RESEARCH.md"
+      ],
+      "subdomain": "",
+      "method": "*DNS Tunneling: Threat Landscape and Improved Detection Solutions*",
+      "metric": "",
+      "modules": ""
+    },
+    {
+      "id": "arxiv:2507.20806",
+      "type": "arxiv_paper",
+      "label": "*Collusion Resistant DNS With Private Information Retrieval*",
+      "url": "https://arxiv.org/abs/2507.20806",
+      "year": "2025",
+      "clusters": [
+        "protocols_dnssec"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_PROTOCOLS_DNSSEC.md"
+      ],
+      "subdomain": "Oblivious / PIR DNS",
+      "method": "`PDNS`: single-server PIR integrated into recursive DNS",
+      "metric": "Removes proxy\u2013resolver non-collusion trust assumption; privacy comparable to DoH-over-Tor at higher speed",
+      "modules": "`Odoh`, `OdohLeakModels`"
+    },
+    {
+      "id": "arxiv:2509.11123",
+      "type": "arxiv_paper",
+      "label": "Encrypted DNS / ODoQ",
+      "url": "https://arxiv.org/abs/2509.11123",
+      "year": "2025",
+      "clusters": [
+        "baseline"
+      ],
+      "sources": [
+        "ARXIV_RESEARCH.md"
+      ],
+      "subdomain": "",
+      "method": "*ODoQ: Oblivious DNS-over-QUIC*",
+      "metric": "",
+      "modules": ""
+    },
+    {
+      "id": "arxiv:2510.00311",
+      "type": "arxiv_paper",
+      "label": "*CORTEX: Collaborative LLM Agents for High-Stakes Alert Triage*",
+      "url": "https://arxiv.org/abs/2510.00311",
+      "year": "2025",
+      "clusters": [
+        "automation_ops"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_AUTOMATION_OPS.md"
+      ],
+      "subdomain": "Multi-Agent Alert Triage",
+      "method": "Role-split collaborative agents (behavior-analysis, evidence-gathering, reasoning) + production SOC trace dataset",
+      "metric": "Cuts false positives vs. single-agent LLMs against ~99% baseline SIEM noise while preserving auditable step traces",
+      "modules": "`SiemExport`, `StateMachine`, `Monitor`"
+    },
+    {
+      "id": "arxiv:2510.15971",
+      "type": "arxiv_paper",
+      "label": "*A Graph-Attentive LSTM Model for Malicious URL Detection*",
+      "url": "https://arxiv.org/abs/2510.15971",
+      "year": "2025",
+      "clusters": [
+        "graph_kg"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_GRAPH_KG.md"
+      ],
+      "subdomain": "Hybrid GNN\u2013Sequence",
+      "method": "Character-graph GNN + GAT + LSTM (651,191 URLs, 4 classes)",
+      "metric": "Test ACC **98.06%**, weighted F1 **98.04%**, macro F1 **97.15%** (phishing R **91.27%**)",
+      "modules": "`Intelligence`"
+    },
+    {
+      "id": "arxiv:2510.18572",
+      "type": "arxiv_paper",
+      "label": "*Forward to Hell? On the Potentials of Misusing Transparent DNS Forwarders in Reflective Amplification Attacks*",
+      "url": "https://arxiv.org/abs/2510.18572",
+      "year": "2025",
+      "clusters": [
+        "automation_ops"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_AUTOMATION_OPS.md"
+      ],
+      "subdomain": "Open Resolver Amplification",
+      "method": "Empirical amplification measurement of transparent forwarders relaying into anycast resolvers",
+      "metric": "Conservative 40\u00d7 BAF (80\u00d7+ in DNSSEC rollover cases); >14\u00d7 more traffic vs. recursive forwarders; up to 14\u00d7 anycast scaling; 1.43 Gbit/s from one forwarder",
+      "modules": "`StatDetect`, `FrameworkAudit`, `ResolverIntel`"
+    },
+    {
+      "id": "arxiv:2511.02559",
+      "type": "arxiv_paper",
+      "label": "*Janus: Leveraging Incremental Computation for Efficient DNS Verification*",
+      "url": "https://arxiv.org/abs/2511.02559",
+      "year": "2025",
+      "clusters": [
+        "automation_ops"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_AUTOMATION_OPS.md"
+      ],
+      "subdomain": "Incremental Formal Verification",
+      "method": "Match-action table modeling, label-compressed BDD Local Equivalence Classes (LECs), incremental re-verification",
+      "metric": "Evaluated on >6M resource records; up to 255.7\u00d7 peak speedup and 6,046\u00d7 LEC reduction",
+      "modules": "`FrameworkAudit`, `Store`, `Monitor`"
+    },
+    {
+      "id": "arxiv:2511.20229",
+      "type": "arxiv_paper",
+      "label": "*Improving the Identification of Real-world Malware's DNS Covert Channels Using Locality Sensitive Hashing*",
+      "url": "https://arxiv.org/abs/2511.20229",
+      "year": "2025",
+      "clusters": [
+        "tunneling_dga"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_TUNNELING_DGA.md"
+      ],
+      "subdomain": "Covert Channel",
+      "method": "LSH statistical similarity features on subdomains + Random Forest",
+      "metric": "Improves accuracy/FPR and classifies malware behavior (upload/download)",
+      "modules": "`DnsMath`, `FilterEngine`, `StatDetect`"
+    },
+    {
+      "id": "arxiv:2512.01391",
+      "type": "arxiv_paper",
+      "label": "*INFERMAL: Inferential analysis of maliciously registered domains*",
+      "url": "https://arxiv.org/abs/2512.01391",
+      "year": "2025",
+      "clusters": [
+        "tunneling_dga"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_TUNNELING_DGA.md"
+      ],
+      "subdomain": "Domain Lifecycle",
+      "method": "GLM regression over 73 registrar/TLD economic & policy variables",
+      "metric": "-$1 fee \u2192 +49% abuse; free host \u2192 +88%; API \u2192 +401%; verification \u2192 -63%",
+      "modules": "`ThreatEngine`, `ChainTools`"
+    },
+    {
+      "id": "arxiv:2512.09565",
+      "type": "arxiv_paper",
+      "label": "Tunneling / Sequential DL",
+      "url": "https://arxiv.org/abs/2512.09565",
+      "year": "2025",
+      "clusters": [
+        "baseline"
+      ],
+      "sources": [
+        "ARXIV_RESEARCH.md"
+      ],
+      "subdomain": "",
+      "method": "*From Graphs to Gates: DNS-HyXNet, A Lightweight and Deployable Sequential Model for Real-Time DNS Tunnel Detection*",
+      "metric": "",
+      "modules": ""
+    },
+    {
+      "id": "arxiv:2512.11431",
+      "type": "arxiv_paper",
+      "label": "*Mind the Gap: Cross-RFC Formal Analysis Exposes DNSSEC's Hidden Vulnerabilities*",
+      "url": "https://arxiv.org/abs/2512.11431",
+      "year": "2025",
+      "clusters": [
+        "protocols_dnssec",
+        "automation_ops"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_PROTOCOLS_DNSSEC.md",
+        "ARXIV_CLUSTER_AUTOMATION_OPS.md"
+      ],
+      "subdomain": "Formal Verification & DNSSEC",
+      "method": "SAPIC+ symbolic cross-RFC model + active scan",
+      "metric": "Found cross-zone wildcard cache poisoning (`AD=1`), 4/4 major optimizing resolvers affected, 2 availability flaws, 3 rediscovered attacks, 4 RFC updates proposed; >2.2M open resolvers measured",
+      "modules": "`DnssecPath`, `PoisonProof`, `PoisonClassifier`, `StateMachine`"
+    },
+    {
+      "id": "arxiv:2512.20423",
+      "type": "arxiv_paper",
+      "label": "*Evasion-Resilient Detection of DNS-over-HTTPS Data Exfiltration: A Practical Evaluation and Toolkit*",
+      "url": "https://arxiv.org/abs/2512.20423",
+      "year": "2025",
+      "clusters": [
+        "tunneling_dga",
+        "automation_ops"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_TUNNELING_DGA.md",
+        "ARXIV_CLUSTER_AUTOMATION_OPS.md"
+      ],
+      "subdomain": "DoH Anomaly Detection Pipeline",
+      "method": "Containerized `DoHExfTlk` toolkit benchmarking threshold rules vs. ML under chunking/padding/resolver rotation",
+      "metric": "Fixed thresholds & logistic regression degrade under evasion; tree/ensemble ML more robust except low-and-slow evasion",
+      "modules": "`OdohLeakModels`, `StatDetect`, `ci/scan.sh`"
+    },
+    {
+      "id": "arxiv:2602.11211",
+      "type": "arxiv_paper",
+      "label": "*TRACE: Timely Retrieval and Alignment for Cybersecurity Knowledge Graph Construction and Expansion*",
+      "url": "https://arxiv.org/abs/2602.11211",
+      "year": "2026",
+      "clusters": [
+        "graph_kg"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_GRAPH_KG.md"
+      ],
+      "subdomain": "Dynamic CKG Alignment",
+      "method": "Fuses 24 structured DBs + 3 unstructured sources; LLM extraction & alignment",
+      "metric": "**56** node types, **112** edge types; **1.8\u00d7** coverage; P **86.08%**, R **76.92%**, F1 **81.24%** (+7.8% vs. baseline)",
+      "modules": "`SiemExport`, `Intelligence`, `GraphIntel`"
+    },
+    {
+      "id": "arxiv:2603.11200",
+      "type": "arxiv_paper",
+      "label": "*DNS-GT: A Graph-based Transformer Approach to Learn Embeddings of Domain Names from DNS Queries*",
+      "url": "https://arxiv.org/abs/2603.11200",
+      "year": "2026",
+      "clusters": [
+        "baseline",
+        "graph_kg"
+      ],
+      "sources": [
+        "ARXIV_RESEARCH.md",
+        "ARXIV_CLUSTER_GRAPH_KG.md"
+      ],
+      "subdomain": "DNS Graph Transformer",
+      "method": "Self-supervised MLM pre-training on DNS query sequences + graph transformer",
+      "metric": "Outperforms static Word2Vec baselines on 4,000+ host DNS classification & botnet tasks",
+      "modules": "`GraphIntel`, `Intelligence`"
+    },
+    {
+      "id": "arxiv:2603.21652",
+      "type": "arxiv_paper",
+      "label": "*TLS Certificate and Domain Feature Analysis of Phishing Domains in the Danish .dk Namespace*",
+      "url": "https://arxiv.org/abs/2603.21652",
+      "year": "2026",
+      "clusters": [
+        "graph_kg"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_GRAPH_KG.md"
+      ],
+      "subdomain": "Cert\u2013DNS Correlation",
+      "method": "Registry + Netlas TLS cert + DNS record + lexical entropy feature analysis",
+      "metric": "Distinguishes `.dk` phishing vs. benign domains via CA, SAN, validity & lexical traits (exact scores in PDF)",
+      "modules": "`Intelligence`, `SiemExport`"
+    },
+    {
+      "id": "arxiv:2604.09849",
+      "type": "arxiv_paper",
+      "label": "*Improving DNS Exfiltration Detection via Transformer Pretraining*",
+      "url": "https://arxiv.org/abs/2604.09849",
+      "year": "2026",
+      "clusters": [
+        "tunneling_dga"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_TUNNELING_DGA.md"
+      ],
+      "subdomain": "Subdomain Exfiltration",
+      "method": "In-domain MLM-pretrained char-level BERT, frozen ROC op-points",
+      "metric": "Significant gains in low-FPR left tail of ROC on national ISP 24-hr DNS log",
+      "modules": "`DnsMath`, `StatDetect`"
+    },
+    {
+      "id": "arxiv:2604.25846",
+      "type": "arxiv_paper",
+      "label": "*Towards Agentic Investigation of Security Alerts*",
+      "url": "https://arxiv.org/abs/2604.25846",
+      "year": "2026",
+      "clusters": [
+        "automation_ops"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_AUTOMATION_OPS.md"
+      ],
+      "subdomain": "Agentic Alert Investigation",
+      "method": "Tool-constrained LLM querying structured Suricata logs via SQL + grep instead of raw unstructured blobs",
+      "metric": "Structured query tooling sharply improves accuracy over raw log parsing",
+      "modules": "`SiemExport`, `Store`, `Monitor`"
+    },
+    {
+      "id": "arxiv:2604.27321",
+      "type": "arxiv_paper",
+      "label": "*Toward Autonomous SOC Operations: End-to-End LLM Framework for Threat Detection, Query Generation, and Resolution in Security Operations*",
+      "url": "https://arxiv.org/abs/2604.27321",
+      "year": "2026",
+      "clusters": [
+        "automation_ops"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_AUTOMATION_OPS.md"
+      ],
+      "subdomain": "Autonomous SOC / SOAR",
+      "method": "Ensemble LLM threat detection + syntax-constrained query generation (AQL / YARA-L) + RAG resolution",
+      "metric": "Evaluated on recall/F1 and SOC KPIs (MTTD/MTTR); compressed manual triage from hours to <10 minutes",
+      "modules": "`SiemExport`, `ThreatEngine`, `FrameworkAudit`"
+    },
+    {
+      "id": "arxiv:2605.08316",
+      "type": "arxiv_paper",
+      "label": "*AI-Driven Security Alert Screening and Alert Fatigue Mitigation in Security Operations Centers: A Survey*",
+      "url": "https://arxiv.org/abs/2605.08316",
+      "year": "2026",
+      "clusters": [
+        "automation_ops"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_AUTOMATION_OPS.md"
+      ],
+      "subdomain": "Alert Screening & Fatigue Survey",
+      "method": "Taxonomy across filtering, triage, correlation, and GenAI augmentation",
+      "metric": "Finds algorithmic work outpaces operational validation; calls for standardized datasets, adversarial & governance controls",
+      "modules": "`SiemExport`, `StateMachine`, `FrameworkAudit`"
+    },
+    {
+      "id": "arxiv:2605.10436",
+      "type": "arxiv_paper",
+      "label": "*DRIFT: Drift-Resilient Invariant-Feature Transformer for DGA Detection*",
+      "url": "https://arxiv.org/abs/2605.10436",
+      "year": "2026",
+      "clusters": [
+        "automation_ops"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_AUTOMATION_OPS.md"
+      ],
+      "subdomain": "Concept Drift / Longitudinal DGA",
+      "method": "Hybrid char + subword tokenization + multi-task self-supervised pre-training; forward-chaining eval",
+      "metric": "9-year DGArchive study (2017\u20132025); outperforms baselines against temporal concept drift",
+      "modules": "`StatDetect`, `Intelligence`, `Monitor`"
+    },
+    {
+      "id": "arxiv:2606.01208",
+      "type": "arxiv_paper",
+      "label": "*ANCHOR: Schema-Agnostic Threat Knowledge Graph Construction via Hybrid Ontology Discovery for Cyber Threat Intelligence*",
+      "url": "https://arxiv.org/abs/2606.01208",
+      "year": "2026",
+      "clusters": [
+        "automation_ops"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_AUTOMATION_OPS.md"
+      ],
+      "subdomain": "Schema-Agnostic CTI KG",
+      "method": "Search-and-navigate hybrid ontology discovery (UCO/STIX/MALOnt) + SHACL schema validation",
+      "metric": "Substantially improves entity/predicate ontology typing across local & API LLMs with formal SHACL compliance",
+      "modules": "`SiemExport`, `ThreatFeeds`, `GraphIntel`"
+    },
+    {
+      "id": "arxiv:2606.24105",
+      "type": "arxiv_paper",
+      "label": "*DoHFuse: A Dual-Branch Architecture with DMAGLSTM for Website Fingerprinting over DNS over HTTPS/3*",
+      "url": "https://arxiv.org/abs/2606.24105",
+      "year": "2026",
+      "clusters": [
+        "protocols_dnssec"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_PROTOCOLS_DNSSEC.md"
+      ],
+      "subdomain": "Encrypted DNS (DoH/3)",
+      "method": "Dual-branch WF model combining inter-arrival sequences + statistical features",
+      "metric": "Shows DoH/3 (HTTP/3 over QUIC) still leaks burst-aligned temporal fingerprints in IoT/edge settings",
+      "modules": "`OdohLeakModels`, `DohClient`, `Transport`"
+    },
+    {
+      "id": "arxiv:2606.31619",
+      "type": "arxiv_paper",
+      "label": "*Hybrid Topological Data Analysis and LSTM Networks for Enhanced Network Intrusion Detection Using CIC-IDS2017 Dataset*",
+      "url": "https://arxiv.org/abs/2606.31619",
+      "year": "2026",
+      "clusters": [
+        "graph_kg"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_GRAPH_KG.md"
+      ],
+      "subdomain": "TDA / Persistent Homology",
+      "method": "Persistent homology (Betti curves, persistence diagrams) + LSTM",
+      "metric": "Hybrid AUC **1.000**, F1 **1.000** (5-fold F1 **0.999 \u00b1 0.001**); TDA-only F1 **0.990**; vs. IsoForest **0.835**",
+      "modules": "`Topology`, `ScaleIntel`"
+    },
+    {
+      "id": "arxiv:2608.13050",
+      "type": "arxiv_paper",
+      "label": "*Operationalizing Cyber Threat Intelligence with GraphRAG: Behavioral Knowledge Graphs for IOC-Resilient Threat Hunting Plan Generation*",
+      "url": "https://arxiv.org/abs/2608.13050",
+      "year": "2026",
+      "clusters": [
+        "graph_kg"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_GRAPH_KG.md"
+      ],
+      "subdomain": "GraphRAG / CTI Ops",
+      "method": "Microsoft GraphRAG (local/global) vs. Naive Vector RAG on Pyramid of Pain",
+      "metric": "**100%** detection survival after full IOC rotation (APT28) vs. **29%** for Naive RAG",
+      "modules": "`SiemExport`, `Intelligence`"
+    },
+    {
+      "id": "arxiv:2609.09345",
+      "type": "arxiv_paper",
+      "label": "*Cross User/App Network Attacks - Hijacking TCP Connections and DNS Cache Poisoning via a Malicious User/App (Extended Version)*",
+      "url": "https://arxiv.org/abs/2609.09345",
+      "year": "2026",
+      "clusters": [
+        "protocols_dnssec"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_PROTOCOLS_DNSSEC.md"
+      ],
+      "subdomain": "Off-Path / Poisoning",
+      "method": "Unprivileged local app + remote off-path attacker via shared OS network telemetry",
+      "metric": "Collapses randomized TCP ISN & UDP DNS source-port entropy across Linux, Android, Windows, macOS, iOS",
+      "modules": "`Wire`, `PoisonClassifier`, `Transport`"
+    },
+    {
+      "id": "arxiv:2610.10608",
+      "type": "arxiv_paper",
+      "label": "*From Investigation Failures to Reliable SOC Agents: Understanding and Improving LLM-Based Alert Triage*",
+      "url": "https://arxiv.org/abs/2610.10608",
+      "year": "2026",
+      "clusters": [
+        "automation_ops"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_AUTOMATION_OPS.md"
+      ],
+      "subdomain": "Reliable SOC Agent Triage",
+      "method": "`Alert-Bench` failure analysis + multi-agent `AIDA` (Adversarial Investigation & Dialectical Analysis) with explicit audit ledger",
+      "metric": "Unconstrained single agents missed 40\u201370% of real threats (empty searches \u2192 premature dismissal); `AIDA` achieved F1 = 0.958",
+      "modules": "`StateMachine`, `PoisonProof`, `SiemExport`"
+    },
+    {
+      "id": "arxiv:2612.01665",
+      "type": "arxiv_paper",
+      "label": "*Revisiting the Performance of Privacy-Preserving DNS Resolution: An Evaluation of ODoQ*",
+      "url": "https://arxiv.org/abs/2612.01665",
+      "year": "2026",
+      "clusters": [
+        "protocols_dnssec"
+      ],
+      "sources": [
+        "ARXIV_CLUSTER_PROTOCOLS_DNSSEC.md"
+      ],
+      "subdomain": "Oblivious DNS (ODoQ)",
+      "method": "Comparative evaluation of ODoQ vs. ODoH (HTTP/2 & HTTP/3)",
+      "metric": "Relay adds <1.5 ms compute; ODoH/H2 95th-pct latency up to 2.3\u00d7 higher under 5% loss; ODoQ wire size ~406 B vs. ~216 B",
+      "modules": "`Odoh`, `OdohLeakModels`, `Transport`"
+    },
+    {
+      "id": "doc:ARXIV_RESEARCH.md",
+      "type": "research_doc",
+      "label": "arXiv Foundational Survey"
+    },
+    {
+      "id": "doc:SANS_DNS_DEFENSE.md",
+      "type": "research_doc",
+      "label": "SANS Institute DNS Defense"
+    },
+    {
+      "id": "doc:NIST_AND_GOV_STANDARDS.md",
+      "type": "research_doc",
+      "label": "NIST SP 800-81r3 / 53r5 / CSF 2.0 / CIS / NIS2"
+    },
+    {
+      "id": "doc:OWASP_OWSC_SECURITY.md",
+      "type": "research_doc",
+      "label": "OWASP Top 10 2025 / WSTG / ASVS / CSA / CIS"
+    },
+    {
+      "id": "doc:IETF_RFC_MATRIX.md",
+      "type": "research_doc",
+      "label": "IETF RFC Matrix (through 2026)"
+    },
+    {
+      "id": "doc:MITRE_ATTACK_AND_DETECTION_BLUEPRINT.md",
+      "type": "research_doc",
+      "label": "MITRE ATT&CK & Detection Blueprint"
+    },
+    {
+      "id": "doc:AUTOMATION_BLUEPRINT.md",
+      "type": "research_doc",
+      "label": "WhiteDNS Automation Blueprint"
+    },
+    {
+      "id": "target:ZipfCharFreqAnalysis",
+      "type": "target",
+      "label": "ZipfCharFreqAnalysis"
+    },
+    {
+      "id": "target:DnsTunneling",
+      "type": "target",
+      "label": "DnsTunneling"
+    },
+    {
+      "id": "module:DnsMath",
+      "type": "module",
+      "label": "DnsMath"
+    },
+    {
+      "id": "target:CondenserGraphBotnet",
+      "type": "target",
+      "label": "CondenserGraphBotnet"
+    },
+    {
+      "id": "target:FastFluxAndDgaBotnets",
+      "type": "target",
+      "label": "FastFluxAndDgaBotnets"
+    },
+    {
+      "id": "module:ThreatEngine",
+      "type": "module",
+      "label": "ThreatEngine"
+    },
+    {
+      "id": "target:TyposquattingTaxonomy",
+      "type": "target",
+      "label": "TyposquattingTaxonomy"
+    },
+    {
+      "id": "module:SubdomainDsl",
+      "type": "module",
+      "label": "SubdomainDsl"
+    },
+    {
+      "id": "target:PassiveActiveDns468B",
+      "type": "target",
+      "label": "PassiveActiveDns468B"
+    },
+    {
+      "id": "target:Combosquatting",
+      "type": "target",
+      "label": "Combosquatting"
+    },
+    {
+      "id": "target:LowThroughputExfilDetector",
+      "type": "target",
+      "label": "LowThroughputExfilDetector"
+    },
+    {
+      "id": "target:LowAndSlowDnsExfiltration",
+      "type": "target",
+      "label": "LowAndSlowDnsExfiltration"
+    },
+    {
+      "id": "module:StatDetect",
+      "type": "module",
+      "label": "StatDetect"
+    },
+    {
+      "id": "module:FilterEngine",
+      "type": "module",
+      "label": "FilterEngine"
+    },
+    {
+      "id": "target:AramisFastFlux",
+      "type": "target",
+      "label": "AramisFastFlux"
+    },
+    {
+      "id": "target:FastFluxServiceNetworks",
+      "type": "target",
+      "label": "FastFluxServiceNetworks"
+    },
+    {
+      "id": "target:ContextWordEmbeddingDga",
+      "type": "target",
+      "label": "ContextWordEmbeddingDga"
+    },
+    {
+      "id": "target:DictionaryDga",
+      "type": "target",
+      "label": "DictionaryDga"
+    },
+    {
+      "id": "target:EntropyDgaRuleV1",
+      "type": "target",
+      "label": "EntropyDgaRuleV1"
+    },
+    {
+      "id": "target:EncryptedCovertDnsBotnets",
+      "type": "target",
+      "label": "EncryptedCovertDnsBotnets"
+    },
+    {
+      "id": "target:ShamFinder",
+      "type": "target",
+      "label": "ShamFinder"
+    },
+    {
+      "id": "target:IdnHomographAttacks",
+      "type": "target",
+      "label": "IdnHomographAttacks"
+    },
+    {
+      "id": "target:PassvmOnlineFastFlux",
+      "type": "target",
+      "label": "PassvmOnlineFastFlux"
+    },
+    {
+      "id": "module:ChainTools",
+      "type": "module",
+      "label": "ChainTools"
+    },
+    {
+      "id": "target:SsimNgramHomographEnsemble",
+      "type": "target",
+      "label": "SsimNgramHomographEnsemble"
+    },
+    {
+      "id": "target:TyposquatEnsemble8Feat",
+      "type": "target",
+      "label": "TyposquatEnsemble8Feat"
+    },
+    {
+      "id": "target:TyposquatFalsePositives",
+      "type": "target",
+      "label": "TyposquatFalsePositives"
+    },
+    {
+      "id": "target:NormalRangeSlidingWindow",
+      "type": "target",
+      "label": "NormalRangeSlidingWindow"
+    },
+    {
+      "id": "target:ZeroDayDnsTunneling",
+      "type": "target",
+      "label": "ZeroDayDnsTunneling"
+    },
+    {
+      "id": "target:DnsAbuseTaxonomy",
+      "type": "target",
+      "label": "DnsAbuseTaxonomy"
+    },
+    {
+      "id": "target:InfoBasedHeavyHitters",
+      "type": "target",
+      "label": "InfoBasedHeavyHitters"
+    },
+    {
+      "id": "target:ZizaAnd250BDnsQueries",
+      "type": "target",
+      "label": "ZizaAnd250BDnsQueries"
+    },
+    {
+      "id": "target:RealTimeDnsExfiltration",
+      "type": "target",
+      "label": "RealTimeDnsExfiltration"
+    },
+    {
+      "id": "target:QloraLlama3DgaExfil",
+      "type": "target",
+      "label": "QloraLlama3DgaExfil"
+    },
+    {
+      "id": "target:Combined2Point5MDomains",
+      "type": "target",
+      "label": "Combined2Point5MDomains"
+    },
+    {
+      "id": "target:UnknownDgaFamilies",
+      "type": "target",
+      "label": "UnknownDgaFamilies"
+    },
+    {
+      "id": "target:Bns4Point9MNames200MTxs",
+      "type": "target",
+      "label": "Bns4Point9MNames200MTxs"
+    },
+    {
+      "id": "target:BlockchainNameSquatting",
+      "type": "target",
+      "label": "BlockchainNameSquatting"
+    },
+    {
+      "id": "target:SftLlama3WordDga",
+      "type": "target",
+      "label": "SftLlama3WordDga"
+    },
+    {
+      "id": "target:WordBasedDga",
+      "type": "target",
+      "label": "WordBasedDga"
+    },
+    {
+      "id": "target:OverblockingRisk",
+      "type": "target",
+      "label": "OverblockingRisk"
+    },
+    {
+      "id": "target:Phishing690K39Months",
+      "type": "target",
+      "label": "Phishing690K39Months"
+    },
+    {
+      "id": "target:MaliciouslyRegisteredPhishing",
+      "type": "target",
+      "label": "MaliciouslyRegisteredPhishing"
+    },
+    {
+      "id": "target:Phi4TyposquattingDetector",
+      "type": "target",
+      "label": "Phi4TyposquattingDetector"
+    },
+    {
+      "id": "target:LshSubdomainCovertDetector",
+      "type": "target",
+      "label": "LshSubdomainCovertDetector"
+    },
+    {
+      "id": "target:MalwareDnsCovertChannels",
+      "type": "target",
+      "label": "MalwareDnsCovertChannels"
+    },
+    {
+      "id": "target:InfermalGlmModel",
+      "type": "target",
+      "label": "InfermalGlmModel"
+    },
+    {
+      "id": "target:AbuseProneRegistrations",
+      "type": "target",
+      "label": "AbuseProneRegistrations"
+    },
+    {
+      "id": "target:DoHExfTlk",
+      "type": "target",
+      "label": "DoHExfTlk"
+    },
+    {
+      "id": "target:EvasiveDohExfiltration",
+      "type": "target",
+      "label": "EvasiveDohExfiltration"
+    },
+    {
+      "id": "target:MlmCharBertDnsExfil",
+      "type": "target",
+      "label": "MlmCharBertDnsExfil"
+    },
+    {
+      "id": "target:NationalIsp24HrDnsLog",
+      "type": "target",
+      "label": "NationalIsp24HrDnsLog"
+    },
+    {
+      "id": "target:LowFprSubdomainExfiltration",
+      "type": "target",
+      "label": "LowFprSubdomainExfiltration"
+    },
+    {
+      "id": "target:HeadlineAccuracyBias",
+      "type": "target",
+      "label": "HeadlineAccuracyBias"
+    },
+    {
+      "id": "target:OffPathChallengeResponse",
+      "type": "target",
+      "label": "OffPathChallengeResponse"
+    },
+    {
+      "id": "module:PoisonClassifier",
+      "type": "module",
+      "label": "PoisonClassifier"
+    },
+    {
+      "id": "module:Dnssec",
+      "type": "module",
+      "label": "Dnssec"
+    },
+    {
+      "id": "target:DnsMisconfiguration",
+      "type": "target",
+      "label": "DnsMisconfiguration"
+    },
+    {
+      "id": "module:FaultReport",
+      "type": "module",
+      "label": "FaultReport"
+    },
+    {
+      "id": "target:PDoT",
+      "type": "target",
+      "label": "PDoT"
+    },
+    {
+      "id": "module:OdohLeakModels",
+      "type": "module",
+      "label": "OdohLeakModels"
+    },
+    {
+      "id": "target:RFC7858",
+      "type": "target",
+      "label": "RFC7858"
+    },
+    {
+      "id": "target:IpWebsiteFingerprinting",
+      "type": "target",
+      "label": "IpWebsiteFingerprinting"
+    },
+    {
+      "id": "target:MuODNS",
+      "type": "target",
+      "label": "MuODNS"
+    },
+    {
+      "id": "target:RelayResolverCollusion",
+      "type": "target",
+      "label": "RelayResolverCollusion"
+    },
+    {
+      "id": "module:Odoh",
+      "type": "module",
+      "label": "Odoh"
+    },
+    {
+      "id": "target:DohTrafficCharacterization",
+      "type": "target",
+      "label": "DohTrafficCharacterization"
+    },
+    {
+      "id": "module:DohClient",
+      "type": "module",
+      "label": "DohClient"
+    },
+    {
+      "id": "target:RFC8484",
+      "type": "target",
+      "label": "RFC8484"
+    },
+    {
+      "id": "target:DoqWebPerformance",
+      "type": "target",
+      "label": "DoqWebPerformance"
+    },
+    {
+      "id": "module:Transport",
+      "type": "module",
+      "label": "Transport"
+    },
+    {
+      "id": "target:RFC9250",
+      "type": "target",
+      "label": "RFC9250"
+    },
+    {
+      "id": "target:ResolverFuzz",
+      "type": "target",
+      "label": "ResolverFuzz"
+    },
+    {
+      "id": "target:DnsCachePoisoning",
+      "type": "target",
+      "label": "DnsCachePoisoning"
+    },
+    {
+      "id": "module:Wire",
+      "type": "module",
+      "label": "Wire"
+    },
+    {
+      "id": "target:DohAutoencoderDetection",
+      "type": "target",
+      "label": "DohAutoencoderDetection"
+    },
+    {
+      "id": "target:Nsec3EncloserAttack",
+      "type": "target",
+      "label": "Nsec3EncloserAttack"
+    },
+    {
+      "id": "target:RFC5155",
+      "type": "target",
+      "label": "RFC5155"
+    },
+    {
+      "id": "module:DnssecPath",
+      "type": "module",
+      "label": "DnssecPath"
+    },
+    {
+      "id": "target:RemoteValidatorClassifier",
+      "type": "target",
+      "label": "RemoteValidatorClassifier"
+    },
+    {
+      "id": "target:DnssecValidationDeployment",
+      "type": "target",
+      "label": "DnssecValidationDeployment"
+    },
+    {
+      "id": "target:KeyTrapDoS",
+      "type": "target",
+      "label": "KeyTrapDoS"
+    },
+    {
+      "id": "target:DoubleSignedFragmentedDnssec",
+      "type": "target",
+      "label": "DoubleSignedFragmentedDnssec"
+    },
+    {
+      "id": "target:PqcDnssecPacketBloat",
+      "type": "target",
+      "label": "PqcDnssecPacketBloat"
+    },
+    {
+      "id": "target:CrossLayerOffPathAttacks",
+      "type": "target",
+      "label": "CrossLayerOffPathAttacks"
+    },
+    {
+      "id": "target:POPS",
+      "type": "target",
+      "label": "POPS"
+    },
+    {
+      "id": "module:PoisonProof",
+      "type": "module",
+      "label": "PoisonProof"
+    },
+    {
+      "id": "target:DoqDatagramExtension",
+      "type": "target",
+      "label": "DoqDatagramExtension"
+    },
+    {
+      "id": "target:PqcDnsFramework",
+      "type": "target",
+      "label": "PqcDnsFramework"
+    },
+    {
+      "id": "target:PqcDowngradeAndAmplification",
+      "type": "target",
+      "label": "PqcDowngradeAndAmplification"
+    },
+    {
+      "id": "target:PdnsPir",
+      "type": "target",
+      "label": "PdnsPir"
+    },
+    {
+      "id": "target:DnssecVerif",
+      "type": "target",
+      "label": "DnssecVerif"
+    },
+    {
+      "id": "target:CrossZoneWildcardCachePoisoning",
+      "type": "target",
+      "label": "CrossZoneWildcardCachePoisoning"
+    },
+    {
+      "id": "target:RFC8198",
+      "type": "target",
+      "label": "RFC8198"
+    },
+    {
+      "id": "target:RFC4034",
+      "type": "target",
+      "label": "RFC4034"
+    },
+    {
+      "id": "target:DoHFuse",
+      "type": "target",
+      "label": "DoHFuse"
+    },
+    {
+      "id": "target:CrossUserAppPortLeak",
+      "type": "target",
+      "label": "CrossUserAppPortLeak"
+    },
+    {
+      "id": "target:OdoqPerformance",
+      "type": "target",
+      "label": "OdoqPerformance"
+    },
+    {
+      "id": "target:RFC9230",
+      "type": "target",
+      "label": "RFC9230"
+    },
+    {
+      "id": "target:OpenResolvers",
+      "type": "target",
+      "label": "OpenResolvers"
+    },
+    {
+      "id": "target:ci/scan.sh",
+      "type": "target",
+      "label": "ci/scan.sh"
+    },
+    {
+      "id": "module:FrameworkAudit",
+      "type": "module",
+      "label": "FrameworkAudit"
+    },
+    {
+      "id": "module:Store",
+      "type": "module",
+      "label": "Store"
+    },
+    {
+      "id": "module:StateMachine",
+      "type": "module",
+      "label": "StateMachine"
+    },
+    {
+      "id": "module:ResolverIntel",
+      "type": "module",
+      "label": "ResolverIntel"
+    },
+    {
+      "id": "module:Monitor",
+      "type": "module",
+      "label": "Monitor"
+    },
+    {
+      "id": "module:QueryControl",
+      "type": "module",
+      "label": "QueryControl"
+    },
+    {
+      "id": "module:ThreatFeeds",
+      "type": "module",
+      "label": "ThreatFeeds"
+    },
+    {
+      "id": "module:SubdomainScanner",
+      "type": "module",
+      "label": "SubdomainScanner"
+    },
+    {
+      "id": "module:SiemExport",
+      "type": "module",
+      "label": "SiemExport"
+    },
+    {
+      "id": "module:GraphIntel",
+      "type": "module",
+      "label": "GraphIntel"
+    },
+    {
+      "id": "module:Intelligence",
+      "type": "module",
+      "label": "Intelligence"
+    }
+  ],
+  "edges": [
+    {
+      "source": "arxiv:1004.4358",
+      "relation": "PROPOSES",
+      "target": "target:ZipfCharFreqAnalysis",
+      "note": "unigram/bigram/trigram character-frequency divergence from Zipf's law",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:1004.4358",
+      "relation": "DETECTS",
+      "target": "target:DnsTunneling",
+      "note": "flat encoded payload character distributions in DNS labels",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:1004.4358",
+      "relation": "TARGETS_MODULE",
+      "target": "module:DnsMath",
+      "note": "add zipf_kl_divergence over LDH label ranks",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:1410.8747",
+      "relation": "PROPOSES",
+      "target": "target:CondenserGraphBotnet",
+      "note": "multi-source DNS/C2 communication graph correlation",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:1410.8747",
+      "relation": "DETECTS",
+      "target": "target:FastFluxAndDgaBotnets",
+      "note": "separates centralized/P2P/fast-flux botnets from CDNs",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:1410.8747",
+      "relation": "TARGETS_MODULE",
+      "target": "module:ThreatEngine",
+      "note": "graph-based botnet evidence gating for passive mode",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:1603.02767",
+      "relation": "PROPOSES",
+      "target": "target:TyposquattingTaxonomy",
+      "note": "formalizes omission/insertion/substitution/transposition techniques",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:1603.02767",
+      "relation": "TARGETS_MODULE",
+      "target": "module:SubdomainDsl",
+      "note": "deterministic edit-distance-1 defensive variant generator",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:1708.08519",
+      "relation": "USES_DATA",
+      "target": "target:PassiveActiveDns468B",
+      "note": "468B DNS records across 6 years measuring 2.7M combosquatting domains",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:1708.08519",
+      "relation": "DETECTS",
+      "target": "target:Combosquatting",
+      "note": "trademark+token registrations 100x more prevalent than typosquatting",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:1708.08519",
+      "relation": "TARGETS_MODULE",
+      "target": "module:SubdomainDsl",
+      "note": "combosquat token-append patterns (50% <=8 chars, 40% single token)",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:1708.08519",
+      "relation": "TARGETS_MODULE",
+      "target": "module:ThreatEngine",
+      "note": "combosquat_token_hint rule with reseller FP note",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:1709.08395",
+      "relation": "PROPOSES",
+      "target": "target:LowThroughputExfilDetector",
+      "note": "per-domain sliding window + one-class anomaly + rule filter",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:1709.08395",
+      "relation": "DETECTS",
+      "target": "target:LowAndSlowDnsExfiltration",
+      "note": ">=99% recall at <0.01% FPR up to 47M req/hr including FrameworkPOS",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:1709.08395",
+      "relation": "TARGETS_MODULE",
+      "target": "module:StatDetect",
+      "note": "unique_q_ratio and non_ip_rr_ratio passive telemetry features",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:1709.08395",
+      "relation": "TARGETS_MODULE",
+      "target": "module:FilterEngine",
+      "note": "allowlist rule-filter stage suppressing benign high-entropy tokens",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:1804.06316",
+      "relation": "PROPOSES",
+      "target": "target:AramisFastFlux",
+      "note": "static (TTL/IP/ASN/CC) + history-based passive DNS metrics",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:1804.06316",
+      "relation": "DETECTS",
+      "target": "target:FastFluxServiceNetworks",
+      "note": "<2 min mean detection; >10,000 Dark Cloud and SandiFlux bot IPs",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:1804.06316",
+      "relation": "TARGETS_MODULE",
+      "target": "module:ThreatEngine",
+      "note": "fastflux_aramis_churn gated strictly to passive telemetry",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:1811.08705",
+      "relation": "PROPOSES",
+      "target": "target:ContextWordEmbeddingDga",
+      "note": "inline pre-trained word embeddings + FC classifier (corrects 1811.07985)",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:1811.08705",
+      "relation": "DETECTS",
+      "target": "target:DictionaryDga",
+      "note": "matsnu 89.5% DR @ 0.1% FPR (30 samples), 91.2% @ 0.01% FPR (90 samples)",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:1811.08705",
+      "relation": "COMPLEMENTS",
+      "target": "target:EntropyDgaRuleV1",
+      "note": "closes blind spot where pure Shannon entropy misses wordlist DGAs",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:1909.07099",
+      "relation": "DETECTS",
+      "target": "target:EncryptedCovertDnsBotnets",
+      "note": "analyzes DGA and C2 visibility loss over encrypted DNS",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:1909.07099",
+      "relation": "TARGETS_MODULE",
+      "target": "module:StatDetect",
+      "note": "separates lexical plaintext detection from encrypted traffic-analysis limits",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:1909.07539",
+      "relation": "PROPOSES",
+      "target": "target:ShamFinder",
+      "note": "automated homoglyph database + active DNS homograph probing",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:1909.07539",
+      "relation": "DETECTS",
+      "target": "target:IdnHomographAttacks",
+      "note": "Punycode/Unicode cross-script visual brand lookalikes",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:1909.07539",
+      "relation": "TARGETS_MODULE",
+      "target": "module:ThreatEngine",
+      "note": "upgrade is_idn_punycode_risk to mixed-script confusable check",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2006.03566",
+      "relation": "PROPOSES",
+      "target": "target:PassvmOnlineFastFlux",
+      "note": "online SVM (RBF) using DNS response + Censys + GeoIP",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2006.03566",
+      "relation": "DETECTS",
+      "target": "target:FastFluxServiceNetworks",
+      "note": "99.557% accuracy at <18 ms online detection latency",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2006.03566",
+      "relation": "TARGETS_MODULE",
+      "target": "module:ChainTools",
+      "note": "optional enrichment-gated fast-flux snapshot diagnostics",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2009.08006",
+      "relation": "PROPOSES",
+      "target": "target:SsimNgramHomographEnsemble",
+      "note": "single-char SSIM + n-gram features in ensemble classifier",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2009.08006",
+      "relation": "DETECTS",
+      "target": "target:IdnHomographAttacks",
+      "note": "combines visual similarity with lexical n-gram signals",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2009.08006",
+      "relation": "COMPLEMENTS",
+      "target": "target:ShamFinder",
+      "note": "improves classification beyond static homoglyph lookup tables",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2012.13604",
+      "relation": "PROPOSES",
+      "target": "target:TyposquatEnsemble8Feat",
+      "note": "8 lexical features + K-means + 5-model majority-vote ensemble",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2012.13604",
+      "relation": "MITIGATES",
+      "target": "target:TyposquatFalsePositives",
+      "note": "cuts flagged suspicious FP volume by nearly 5x",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2012.13604",
+      "relation": "TARGETS_MODULE",
+      "target": "module:DnsMath",
+      "note": "add unique_char_count and length/transition lexical features",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2207.06641",
+      "relation": "PROPOSES",
+      "target": "target:NormalRangeSlidingWindow",
+      "note": "normal-distribution range curve + adjacent window differential",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2207.06641",
+      "relation": "DETECTS",
+      "target": "target:ZeroDayDnsTunneling",
+      "note": "label-free detection of unknown high-frequency DNS tunnels",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2207.06641",
+      "relation": "TARGETS_MODULE",
+      "target": "module:FilterEngine",
+      "note": "outlier burr filtering and sliding-window jump tracking",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2212.08879",
+      "relation": "PROPOSES",
+      "target": "target:DnsAbuseTaxonomy",
+      "note": "formalizes maliciously registered vs compromised domain classes",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2212.08879",
+      "relation": "TARGETS_MODULE",
+      "target": "module:ThreatEngine",
+      "note": "standardize domain-abuse provenance and FP documentation",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2307.02614",
+      "relation": "PROPOSES",
+      "target": "target:InfoBasedHeavyHitters",
+      "note": "O(1)-memory streaming sketch estimating info bytes per e2LD",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2307.02614",
+      "relation": "USES_DATA",
+      "target": "target:ZizaAnd250BDnsQueries",
+      "note": "evaluated on >250B real-world DNS queries",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2307.02614",
+      "relation": "DETECTS",
+      "target": "target:RealTimeDnsExfiltration",
+      "note": "catches 0.7 B/s exfiltration at <0.004 FPR inline on resolvers",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2307.02614",
+      "relation": "TARGETS_MODULE",
+      "target": "module:FilterEngine",
+      "note": "rank heavy-hitters by cumulative unique entropy bytes I(d)",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2410.21723",
+      "relation": "PROPOSES",
+      "target": "target:QloraLlama3DgaExfil",
+      "note": "QLoRA fine-tuned Llama-3 8B for DGA and DNS exfiltration",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2410.21723",
+      "relation": "USES_DATA",
+      "target": "target:Combined2Point5MDomains",
+      "note": "1.5M DGA (59 families) + 1M benign (Alexa/Bambenek/360 Lab)",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2410.21723",
+      "relation": "DETECTS",
+      "target": "target:UnknownDgaFamilies",
+      "note": "~98.6% known DGA and 80%-99.5% unknown DGA accuracy",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2411.00352",
+      "relation": "USES_DATA",
+      "target": "target:Bns4Point9MNames200MTxs",
+      "note": "ENS, Unstoppable Domains, and ADAHandles longitudinal corpus",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2411.00352",
+      "relation": "DETECTS",
+      "target": "target:BlockchainNameSquatting",
+      "note": "targets 37% of top names; ~$1,790 avg loss per mistaken tx",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2411.00352",
+      "relation": "COMPLEMENTS",
+      "target": "target:TyposquattingTaxonomy",
+      "note": "transfers lexical squatting defenses to alt-DNS namespaces",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2411.03307",
+      "relation": "PROPOSES",
+      "target": "target:SftLlama3WordDga",
+      "note": "SFT vs ICL Llama-3 8B across 68 malware families",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2411.03307",
+      "relation": "DETECTS",
+      "target": "target:WordBasedDga",
+      "note": "94% accuracy at 4% FPR outperforming attention-layer baselines",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2411.03307",
+      "relation": "MITIGATES",
+      "target": "target:OverblockingRisk",
+      "note": "demonstrates 4% FPR requires lexical-indicator-only gating",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2502.09549",
+      "relation": "USES_DATA",
+      "target": "target:Phishing690K39Months",
+      "note": "690,502 unique phishing domains over 39 months",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2502.09549",
+      "relation": "DETECTS",
+      "target": "target:MaliciouslyRegisteredPhishing",
+      "note": "66.1% maliciously registered; favors low-cost TLDs (.top, .tk)",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2502.09549",
+      "relation": "TARGETS_MODULE",
+      "target": "module:ChainTools",
+      "note": "CT earliest not_before age correlation as NRD lifecycle proxy",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2503.22406",
+      "relation": "PROPOSES",
+      "target": "target:Phi4TyposquattingDetector",
+      "note": "fine-tuned Phi-4 14B on char-level transforms (~98% accuracy)",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2503.22406",
+      "relation": "COMPLEMENTS",
+      "target": "module:SubdomainDsl",
+      "note": "offline benchmark oracle for deterministic typo heuristic rules",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2511.20229",
+      "relation": "PROPOSES",
+      "target": "target:LshSubdomainCovertDetector",
+      "note": "LSH similarity features + Random Forest on DNS subdomains",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2511.20229",
+      "relation": "DETECTS",
+      "target": "target:MalwareDnsCovertChannels",
+      "note": "classifies unseen variants and upload/download behaviors",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2511.20229",
+      "relation": "TARGETS_MODULE",
+      "target": "module:DnsMath",
+      "note": "add 64-hash char 3-gram MinHash signature primitive",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2512.01391",
+      "relation": "PROPOSES",
+      "target": "target:InfermalGlmModel",
+      "note": "73-variable GLM quantifying registrar/pricing abuse drivers",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2512.01391",
+      "relation": "DETECTS",
+      "target": "target:AbuseProneRegistrations",
+      "note": "-$1 fee +49%, free host +88%, API +401%, verification -63%",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2512.01391",
+      "relation": "TARGETS_MODULE",
+      "target": "module:ThreatEngine",
+      "note": "lifecycle_tld_age_risk as weak non-blocking risk multiplier",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2512.20423",
+      "relation": "PROPOSES",
+      "target": "target:DoHExfTlk",
+      "note": "reproducible containerized DoH exfiltration & evasion toolkit",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2512.20423",
+      "relation": "DETECTS",
+      "target": "target:EvasiveDohExfiltration",
+      "note": "evaluates RF/GB/LR vs thresholds under chunking/padding/rotation",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2512.20423",
+      "relation": "TARGETS_MODULE",
+      "target": "module:FilterEngine",
+      "note": "track cross-resolver fan-out for resolver-rotation evasions",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2604.09849",
+      "relation": "PROPOSES",
+      "target": "target:MlmCharBertDnsExfil",
+      "note": "in-domain MLM-pretrained char-level BERT with frozen ROC op-points",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2604.09849",
+      "relation": "USES_DATA",
+      "target": "target:NationalIsp24HrDnsLog",
+      "note": "24-hour national ISP DNS query stream",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2604.09849",
+      "relation": "DETECTS",
+      "target": "target:LowFprSubdomainExfiltration",
+      "note": "improves left-tail (low-FPR) ROC detection over random init",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:2604.09849",
+      "relation": "MITIGATES",
+      "target": "target:HeadlineAccuracyBias",
+      "note": "prioritizes operational left-tail FPR over raw accuracy",
+      "cluster": "tunneling_dga"
+    },
+    {
+      "source": "arxiv:1305.0854",
+      "relation": "ANALYZES",
+      "target": "target:OffPathChallengeResponse",
+      "note": "Critiques TCP/DNS header-field challenge-response defenses against off-path attackers",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:1305.0854",
+      "relation": "TARGETS_MODULE",
+      "target": "module:PoisonClassifier",
+      "note": "Motivates cryptographic DNSSEC validation over heuristic TXID/port checks",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:1305.0854",
+      "relation": "TARGETS_MODULE",
+      "target": "module:Dnssec",
+      "note": "Advocates cryptographic authentication (DNSSEC/TLS/IPsec)",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:1711.05696",
+      "relation": "ANALYZES",
+      "target": "target:DnsMisconfiguration",
+      "note": "Evaluates server-side DNS misconfigurations across popular, academic, and ccTLD zones",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:1711.05696",
+      "relation": "TARGETS_MODULE",
+      "target": "module:FaultReport",
+      "note": "Guides triage of operational misconfigurations before escalating as attacks",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:1909.11601",
+      "relation": "PROPOSES",
+      "target": "target:PDoT",
+      "note": "Runs recursive DoT resolver inside a TEE with remote attestation",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:1909.11601",
+      "relation": "TARGETS_MODULE",
+      "target": "module:OdohLeakModels",
+      "note": "Defines TEE-attested baseline contrasting trust assumptions in ODoH/DoT",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:1909.11601",
+      "relation": "REFERENCES_RFC",
+      "target": "target:RFC7858",
+      "note": "Extends DNS-over-TLS privacy with hardware attestation",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2102.08332",
+      "relation": "DETECTS",
+      "target": "target:IpWebsiteFingerprinting",
+      "note": "Identifies visited sites from destination IPs despite DoT/DoH/ECH encryption",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2102.08332",
+      "relation": "TARGETS_MODULE",
+      "target": "module:OdohLeakModels",
+      "note": "Motivates modeling destination-IP exposure as a residual leak",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2104.13785",
+      "relation": "PROPOSES",
+      "target": "target:MuODNS",
+      "note": "Multi-relay mutualized oblivious DNS mitigating single-relay collusion",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2104.13785",
+      "relation": "MITIGATES",
+      "target": "target:RelayResolverCollusion",
+      "note": "Conceals client identity even if an unknown relay subset colludes with target",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2104.13785",
+      "relation": "TARGETS_MODULE",
+      "target": "module:Odoh",
+      "note": "Informs relay-independence and collusion risk checks",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2204.03975",
+      "relation": "ANALYZES",
+      "target": "target:DohTrafficCharacterization",
+      "note": "Measures DoH protocol overhead and flow detectability patterns",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2204.03975",
+      "relation": "TARGETS_MODULE",
+      "target": "module:DohClient",
+      "note": "Motivates payload/overhead telemetry in DoH client results",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2204.03975",
+      "relation": "REFERENCES_RFC",
+      "target": "target:RFC8484",
+      "note": "Characterizes deployed DNS-over-HTTPS traffic",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2305.00790",
+      "relation": "ANALYZES",
+      "target": "target:DoqWebPerformance",
+      "note": "Benchmarks DoQ vs DoH (up to 10% faster) and DoUDP (~2% slower)",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2305.00790",
+      "relation": "TARGETS_MODULE",
+      "target": "module:Transport",
+      "note": "Motivates adding Quic TransportKind for low-latency encrypted DNS",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2305.00790",
+      "relation": "REFERENCES_RFC",
+      "target": "target:RFC9250",
+      "note": "Evaluates standardized DNS-over-QUIC performance",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2310.03202",
+      "relation": "PROPOSES",
+      "target": "target:ResolverFuzz",
+      "note": "Stateful PCFG/differential fuzzer for non-crash DNS resolver bugs (23 vulns, 15 CVEs)",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2310.03202",
+      "relation": "DETECTS",
+      "target": "target:DnsCachePoisoning",
+      "note": "Discovers non-crash logic flaws including cache poisoning across 6 resolvers",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2310.03202",
+      "relation": "TARGETS_MODULE",
+      "target": "module:Wire",
+      "note": "Reinforces strict validate_response_echo diagnostics",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2310.11325",
+      "relation": "PROPOSES",
+      "target": "target:DohAutoencoderDetection",
+      "note": "Unsupervised autoencoder anomaly detection for malicious DoH traffic",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2310.11325",
+      "relation": "TARGETS_MODULE",
+      "target": "module:DohClient",
+      "note": "Motivates flow-level size/timing telemetry without plaintext inspection",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2403.15233",
+      "relation": "ANALYZES",
+      "target": "target:Nsec3EncloserAttack",
+      "note": "Evaluates CVE-2023-50868 (up to 72x CPU spike; 2.7%-30% benign loss at 150 rec/s)",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2403.15233",
+      "relation": "REFERENCES_RFC",
+      "target": "target:RFC5155",
+      "note": "Shows CPU exhaustion occurs even within RFC 5155 iteration limits",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2403.15233",
+      "relation": "TARGETS_MODULE",
+      "target": "module:DnssecPath",
+      "note": "Validates nsec3_max_iterations and nsec3_high_iterations risk diagnostics",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2405.19851",
+      "relation": "PROPOSES",
+      "target": "target:RemoteValidatorClassifier",
+      "note": "Probes open/closed resolvers with 1 valid + 7 misconfigured domains",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2405.19851",
+      "relation": "ANALYZES",
+      "target": "target:DnssecValidationDeployment",
+      "note": "Finds <18% IPv4 and <38% IPv6 open resolvers actually validate DNSSEC",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2405.19851",
+      "relation": "TARGETS_MODULE",
+      "target": "module:FaultReport",
+      "note": "Justifies active validator sanity checks beyond DO=1 advertisement",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2406.03133",
+      "relation": "DETECTS",
+      "target": "target:KeyTrapDoS",
+      "note": "Discloses CVE-2023-50387 single-packet DNSSEC CPU DoS (up to 2,000,000x spike, 16h stall)",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2406.03133",
+      "relation": "TARGETS_MODULE",
+      "target": "module:Dnssec",
+      "note": "Motivates keytag-collision and verification work-factor caps in RRSIG verification",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2406.03133",
+      "relation": "TARGETS_MODULE",
+      "target": "module:DnssecPath",
+      "note": "Adds KeyTrap complexity risk score to DnssecDiagnostic",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2411.07535",
+      "relation": "PROPOSES",
+      "target": "target:DoubleSignedFragmentedDnssec",
+      "note": "Dual classical+PQC signatures with application-layer RR fragmentation on OQS-BIND",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2411.07535",
+      "relation": "MITIGATES",
+      "target": "target:PqcDnssecPacketBloat",
+      "note": "Avoids IP fragmentation during interim quantum-safe DNSSEC transition",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2411.07535",
+      "relation": "TARGETS_MODULE",
+      "target": "module:Dnssec",
+      "note": "Recommends hybrid/dual-signature-tolerant algorithm dispatch",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2411.09895",
+      "relation": "ANALYZES",
+      "target": "target:CrossLayerOffPathAttacks",
+      "note": "Surveys IP/ICMP/TCP cross-layer side-channels enabling off-path hijacking and poisoning",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2411.09895",
+      "relation": "TARGETS_MODULE",
+      "target": "module:Wire",
+      "note": "Tracks fragmentation and truncation signals across layers",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2501.13540",
+      "relation": "PROPOSES",
+      "target": "target:POPS",
+      "note": "IPS cache poisoning defense with 3 rules + TC-flag TCP fallback mitigation",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2501.13540",
+      "relation": "MITIGATES",
+      "target": "target:DnsCachePoisoning",
+      "note": "Reduces statistical poisoning success rate to 0.0076% at 5%-10% packet inspection",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2501.13540",
+      "relation": "TARGETS_MODULE",
+      "target": "module:PoisonProof",
+      "note": "Frames TC-flag rule alerts as supporting evidence, preserving 3-gate proof",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2504.09200",
+      "relation": "PROPOSES",
+      "target": "target:DoqDatagramExtension",
+      "note": "Datagram delivery mode for DoQ conserving CPU/memory/power in IoT",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2504.09200",
+      "relation": "REFERENCES_RFC",
+      "target": "target:RFC9250",
+      "note": "Extends stream-based DoQ with datagram transport option",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2504.09200",
+      "relation": "TARGETS_MODULE",
+      "target": "module:Transport",
+      "note": "Informs DoQ transport mode metadata",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2506.19943",
+      "relation": "PROPOSES",
+      "target": "target:PqcDnsFramework",
+      "note": "Benchmarks DNSSEC, DoT, and DoH with OQS/BIND9/TLS 1.3 hybrid and PQC primitives",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2506.19943",
+      "relation": "ANALYZES",
+      "target": "target:PqcDowngradeAndAmplification",
+      "note": "Quantifies lattice vs hash-based (SPHINCS+) overhead, fragmentation, and amp risks",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2506.19943",
+      "relation": "TARGETS_MODULE",
+      "target": "module:DnssecPath",
+      "note": "Guides PQC readiness thresholds alongside max_udp_response_bytes",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2507.20806",
+      "relation": "PROPOSES",
+      "target": "target:PdnsPir",
+      "note": "Integrates single-server PIR into recursive DNS eliminating non-collusion assumptions",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2507.20806",
+      "relation": "MITIGATES",
+      "target": "target:RelayResolverCollusion",
+      "note": "Removes trust dependency on non-colluding ODoH relays",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2507.20806",
+      "relation": "TARGETS_MODULE",
+      "target": "module:OdohLeakModels",
+      "note": "Contrasts single-relay trust residuals against PIR-based privacy",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2512.11431",
+      "relation": "PROPOSES",
+      "target": "target:DnssecVerif",
+      "note": "Automated SAPIC+ formal verifier covering 10 core DNSSEC RFCs",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2512.11431",
+      "relation": "DETECTS",
+      "target": "target:CrossZoneWildcardCachePoisoning",
+      "note": "Forged out-of-bailiwick records with AD=1 across 4 major resolvers",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2512.11431",
+      "relation": "REFERENCES_RFC",
+      "target": "target:RFC8198",
+      "note": "Exposes interaction between aggressive cache synthesis and wildcard expansion",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2512.11431",
+      "relation": "REFERENCES_RFC",
+      "target": "target:RFC4034",
+      "note": "Identifies wildcard/NSEC/NSEC3 specification ambiguities",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2512.11431",
+      "relation": "TARGETS_MODULE",
+      "target": "module:PoisonProof",
+      "note": "Proves upstream AD=1 alone is insufficient; validates independent local gate_dnssec",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2512.11431",
+      "relation": "TARGETS_MODULE",
+      "target": "module:DnssecPath",
+      "note": "Motivates nsec_nsec3_coexist and wildcard_expansion_seen checks",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2606.24105",
+      "relation": "PROPOSES",
+      "target": "target:DoHFuse",
+      "note": "Dual-branch DMAG-LSTM website fingerprinting attack over DoH/3 (HTTP/3/QUIC)",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2606.24105",
+      "relation": "TARGETS_MODULE",
+      "target": "module:OdohLeakModels",
+      "note": "Reinforces timing_residual=true even under HTTP/3/QUIC encrypted DNS",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2609.09345",
+      "relation": "DETECTS",
+      "target": "target:CrossUserAppPortLeak",
+      "note": "Local unprivileged app + remote attacker collapse DNS source-port/ISN entropy across 5 OSes",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2609.09345",
+      "relation": "TARGETS_MODULE",
+      "target": "module:Transport",
+      "note": "Motivates auditing ephemeral source-port entropy and encrypted transports",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2612.01665",
+      "relation": "ANALYZES",
+      "target": "target:OdoqPerformance",
+      "note": "ODoQ relay <1.5 ms; ODoH/H2 95th-pct up to 2.3x slower under 5% loss; ODoQ ~406B vs ~216B",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2612.01665",
+      "relation": "REFERENCES_RFC",
+      "target": "target:RFC9230",
+      "note": "Compares ODoQ directly against ODoH over HTTP/2 and HTTP/3",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2612.01665",
+      "relation": "TARGETS_MODULE",
+      "target": "module:Odoh",
+      "note": "Guides ODoH vs ODoQ wire-size and tail-latency modeling",
+      "cluster": "protocols_dnssec"
+    },
+    {
+      "source": "arxiv:2512.11431",
+      "relation": "INFORMS_INVARIANT",
+      "target": "module:DnssecPath",
+      "note": "Cross-RFC wildcard expansion can synthesize AD=1 poisoned answers; check RRSIG label count vs owner labels",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2512.11431",
+      "relation": "STRENGTHENS_GATE",
+      "target": "module:PoisonProof",
+      "note": "Never trust single-resolver AD=1 alone without independent authoritative AA and chain checks",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2512.11431",
+      "relation": "MEASURES_ECOSYSTEM",
+      "target": "target:OpenResolvers",
+      "note": "Active IPv4 scan evaluated >2.2M open resolvers for DNSSEC cross-RFC flaws",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2310.03202",
+      "relation": "INSPIRES_TEST_HARNESS",
+      "target": "target:ci/scan.sh",
+      "note": "Short-sequence PCFG + differential testing oracle catches non-crash resolver logic bugs",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2310.03202",
+      "relation": "EVALUATES",
+      "target": "module:PoisonClassifier",
+      "note": "Differential clustering across 6 implementations exposed 23 vulnerabilities and 15 CVEs",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2511.02559",
+      "relation": "OPTIMIZES",
+      "target": "module:FrameworkAudit",
+      "note": "Incremental LEC-based re-verification achieves up to 255.7x speedup on >6M RR datasets",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2511.02559",
+      "relation": "INFORMS_CACHE",
+      "target": "module:Store",
+      "note": "Store normalized RRset digests to re-verify only changed delegation/record slices",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2411.10188",
+      "relation": "FORMALIZES",
+      "target": "module:StateMachine",
+      "note": "Decidable DNS model (2ExpTime) explicitly incorporates timers, recursion, and rewrite blackholing",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2411.10188",
+      "relation": "MAPS_TO",
+      "target": "module:ChainTools",
+      "note": "Model delegation-loop termination and TTL expiry bounds explicitly",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2110.02224",
+      "relation": "EXTENDS_VISIBILITY",
+      "target": "module:ResolverIntel",
+      "note": "Transparent forwarders account for 26% (~563K) of ODNS and bypass source-IP scanner heuristics",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2510.18572",
+      "relation": "QUANTIFIES_RISK",
+      "target": "module:StatDetect",
+      "note": "Transparent forwarders yield >=40x BAF (80x+ in DNSSEC rollover) and >14x traffic vs recursive forwarders",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2510.18572",
+      "relation": "MAPS_TO",
+      "target": "module:FrameworkAudit",
+      "note": "Flag anycast-amplified transparent forwarder exposure (up to 14x anycast scaling, 1.43 Gbit/s/forwarder)",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2503.20554",
+      "relation": "GUIDES_TELEMETRY",
+      "target": "module:Monitor",
+      "note": "Multi-protocol longitudinal anycast probing (UDP/TCP/IPv6) separates ECMP flips from anomalies",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2502.05763",
+      "relation": "SUPPRESSES_FP",
+      "target": "module:PoisonClassifier",
+      "note": "Account for ECS/CDN edge steering and sub-Happy-Eyeballs IPv6 penalties to cut false divergence alerts",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2502.05763",
+      "relation": "CALIBRATES",
+      "target": "module:QueryControl",
+      "note": "Distinguish resolver cache-miss latency from network anomalies across Google/OpenDNS/Cloudflare/Quad9",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2208.04999",
+      "relation": "CALIBRATES",
+      "target": "module:QueryControl",
+      "note": "Use per-resolver RTT envelopes because non-mainstream encrypted resolvers often lack anycast",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2205.00746",
+      "relation": "CALIBRATES",
+      "target": "module:QueryControl",
+      "note": "Allow <37% baseline latency increase for DoTCP fallback while alerting on TCP failure pockets",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2205.00746",
+      "relation": "SUPPORTS",
+      "target": "module:DnssecPath",
+      "note": "Large DNSSEC/PQC responses depend on reliable edge DoTCP fallback after UDP truncation",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2403.19368",
+      "relation": "INFORMS_AGING",
+      "target": "module:Store",
+      "note": "Track CNAME/cloud-target history over time (33% of 20,904 hijacks persisted >65 days)",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2403.19368",
+      "relation": "MAPS_TO",
+      "target": "module:ThreatFeeds",
+      "note": "Flag persistent dangling cloud targets (75% abused for Blackhat SEO)",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2409.01887",
+      "relation": "AUTOMATES_CHECK",
+      "target": "module:SubdomainScanner",
+      "note": "DVAHunter found 39/45 CDNs lacking proper verification and >332.7K vulnerable subdomains",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2409.01887",
+      "relation": "MAPS_TO",
+      "target": "module:FrameworkAudit",
+      "note": "Add CDN entangled/absent domain verification checks for shared multi-tenant CNAME edges",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2604.27321",
+      "relation": "EXTENDS_EXPORT",
+      "target": "module:SiemExport",
+      "note": "Syntax-constrained AQL/YARA-L query templates cut SOC triage from hours to <10 minutes",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2610.10608",
+      "relation": "ENFORCES_INVARIANT",
+      "target": "module:StateMachine",
+      "note": "Empty/failed searches cause 40-70% missed threats; never auto-resolve on Timeout or Inconclusive",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2610.10608",
+      "relation": "STRENGTHENS_GATE",
+      "target": "module:PoisonProof",
+      "note": "Explicit audit ledger and adversarial challenge (AIDA) reached F1=0.958 in alert triage",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2605.08316",
+      "relation": "STRUCTURES_PIPELINE",
+      "target": "module:SiemExport",
+      "note": "Four-stage taxonomy (filtering, triage, correlation, GenAI) with governance and expiry controls",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2510.00311",
+      "relation": "INSPIRES_ARCHITECTURE",
+      "target": "module:SiemExport",
+      "note": "Role-split evidence blocks (behavior, verification, verdict) cut false positives vs ~99% SIEM noise",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2505.09843",
+      "relation": "SUPPRESSES_FP",
+      "target": "module:Store",
+      "note": "Disposition-backed suppression reduced production queues 61% at 1.36% FN rate",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2604.25846",
+      "relation": "VALIDATES_CONTRACT",
+      "target": "module:SiemExport",
+      "note": "Structured queryable schemas outperform raw log text for agentic security investigation",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2212.10388",
+      "relation": "INSPIRES_PIPELINE",
+      "target": "module:ThreatFeeds",
+      "note": "Incremental OSINT CTI ingestion reached 85% RE F1 and <30s daily updates across >347K entities",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2212.10388",
+      "relation": "FEEDS",
+      "target": "module:GraphIntel",
+      "note": "Link domain, IP, ASN, and campaign entities from versioned threat feeds",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2606.01208",
+      "relation": "VALIDATES_SCHEMA",
+      "target": "module:SiemExport",
+      "note": "Enforce STIX 2.1 / SHACL-style schema compliance on exported indicator bundles",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2605.10436",
+      "relation": "HANDLES_DRIFT",
+      "target": "module:Intelligence",
+      "note": "Forward-chaining 9-year DGArchive eval (2017-2025) exposes temporal drift in static DGA rules",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2605.10436",
+      "relation": "INFORMS_MONITORING",
+      "target": "module:Monitor",
+      "note": "Track DGA/entropy alert-rate drift continuously in Prometheus rather than static calibration",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2512.20423",
+      "relation": "BENCHMARKS_EVASION",
+      "target": "module:OdohLeakModels",
+      "note": "Test chunking, padding, jitter, and resolver-rotation evasion against DoH exfiltration detectors",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "arxiv:2512.20423",
+      "relation": "MAPS_TO",
+      "target": "module:StatDetect",
+      "note": "Fixed thresholds degrade under adaptive DoH evasion; monitor cross-resolver query dispersion",
+      "cluster": "automation_ops"
+    },
+    {
+      "source": "doc:SANS_DNS_DEFENSE.md",
+      "relation": "TARGETS_MODULE",
+      "target": "module:FaultReport",
+      "note": "RFC 8914 EDE + CD=0/1 diagnostics",
+      "cluster": "standards_synthesis"
+    },
+    {
+      "source": "doc:SANS_DNS_DEFENSE.md",
+      "relation": "TARGETS_MODULE",
+      "target": "module:StatDetect",
+      "note": "Baseline drift, tunneling ratios, freq.py bigram",
+      "cluster": "standards_synthesis"
+    },
+    {
+      "source": "doc:NIST_AND_GOV_STANDARDS.md",
+      "relation": "TARGETS_MODULE",
+      "target": "module:FrameworkAudit",
+      "note": "whitedns.grc.workpaper.v2 & exit-code bands",
+      "cluster": "standards_synthesis"
+    },
+    {
+      "source": "doc:OWASP_OWSC_SECURITY.md",
+      "relation": "TARGETS_MODULE",
+      "target": "module:ThreatEngine",
+      "note": "16 OWASP/CSA/CIS WDNS-* rules",
+      "cluster": "standards_synthesis"
+    },
+    {
+      "source": "doc:IETF_RFC_MATRIX.md",
+      "relation": "TARGETS_MODULE",
+      "target": "module:Wire",
+      "note": "EDNS0, EDE Opt 15, Cookies Opt 10, SVCB, CAA",
+      "cluster": "standards_synthesis"
+    },
+    {
+      "source": "doc:IETF_RFC_MATRIX.md",
+      "relation": "TARGETS_MODULE",
+      "target": "module:Odoh",
+      "note": "RFC 9230 deterministic vectors",
+      "cluster": "standards_synthesis"
+    },
+    {
+      "source": "doc:MITRE_ATTACK_AND_DETECTION_BLUEPRINT.md",
+      "relation": "TARGETS_MODULE",
+      "target": "module:SiemExport",
+      "note": "Zeek/Sigma JSON, STIX 2.1, BIND RPZ",
+      "cluster": "standards_synthesis"
+    },
+    {
+      "source": "doc:AUTOMATION_BLUEPRINT.md",
+      "relation": "TARGETS_MODULE",
+      "target": "module:Monitor",
+      "note": "Continuous baseline & webhook automation",
+      "cluster": "standards_synthesis"
+    },
+    {
+      "source": "doc:AUTOMATION_BLUEPRINT.md",
+      "relation": "TARGETS_MODULE",
+      "target": "module:QueryControl",
+      "note": "Rate limits, timeouts, safe authorized scopes",
+      "cluster": "standards_synthesis"
+    },
+    {
+      "source": "doc:AUTOMATION_BLUEPRINT.md",
+      "relation": "TARGETS_MODULE",
+      "target": "module:Store",
+      "note": "Observation retention & baseline history",
+      "cluster": "standards_synthesis"
+    },
+    {
+      "source": "doc:AUTOMATION_BLUEPRINT.md",
+      "relation": "TARGETS_MODULE",
+      "target": "module:StateMachine",
+      "note": "OBSERVATION->ANOMALY->FINDING->CONFIRMED gating",
+      "cluster": "standards_synthesis"
+    }
+  ]
+}
