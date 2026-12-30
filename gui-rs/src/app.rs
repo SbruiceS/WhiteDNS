@@ -7,8 +7,8 @@ use crate::export;
 use crate::layout::{LayoutMode, LayoutState};
 use crate::model::GraphDocument;
 use crate::runner::{
-    command_exists, detect_repo_root, detect_whitedns_binary, is_valid_domain, CliRunner,
-    RunnerEvent,
+    command_exists, detect_docker_host, detect_repo_root, detect_whitedns_binary, is_valid_domain,
+    CliRunner, RunnerEvent,
 };
 use crate::theme::{ColorBy, Palette};
 use eframe::egui::{self, Align, Color32, Key, Layout, RichText, Rounding, Stroke, Vec2};
@@ -107,6 +107,12 @@ pub struct WhiteDnsGuiApp {
     path_dst: Option<usize>,
     active_path: Vec<usize>,
 
+    // Containerlab automation controls
+    clab_source: String,
+    clab_risk_level: String,
+    clab_exclude_benign: bool,
+    console_filter: String,
+
     // Node table sorting
     sort_col: SortCol,
     sort_asc: bool,
@@ -177,6 +183,10 @@ impl WhiteDnsGuiApp {
             path_src: Some(0),
             path_dst: None,
             active_path: Vec::new(),
+            clab_source: "all_live".to_string(),
+            clab_risk_level: "all".to_string(),
+            clab_exclude_benign: false,
+            console_filter: String::new(),
             sort_col: SortCol::PageRank,
             sort_asc: false,
             io_dialog: None,
@@ -529,6 +539,29 @@ impl WhiteDnsGuiApp {
                                 self.load_document(doc, LayoutMode::CommunityGrid, true);
                             }
                             ui.close_menu();
+                        }
+                        ui.separator();
+                        for (label, src) in [
+                            ("Containerlab: All Labs + Live", "all_live"),
+                            ("Containerlab: All WhiteDNS Labs", "all"),
+                            ("Containerlab: SR Linux Fabric", "fabric"),
+                            ("Containerlab: DNS Attack Lab", "dns"),
+                            ("Containerlab: SOAR Loop", "soar"),
+                            ("Containerlab: Live Runtime Only", "live"),
+                        ] {
+                            if ui.button(label).clicked() {
+                                self.clab_source = src.to_string();
+                                match self.runner.spawn_clab_graph(
+                                    src,
+                                    self.min_risk,
+                                    &self.clab_risk_level,
+                                    self.clab_exclude_benign,
+                                ) {
+                                    Ok(()) => self.set_status(format!("Generating {label}..."), false),
+                                    Err(e) => self.set_status(e, true),
+                                }
+                                ui.close_menu();
+                            }
                         }
                     });
 
@@ -1177,16 +1210,13 @@ impl WhiteDnsGuiApp {
     fn draw_lab_tab(&mut self, ui: &mut egui::Ui, palette: &Palette) {
         let has_clab = command_exists("containerlab");
         let has_docker = command_exists("docker");
+        let dhost = detect_docker_host();
         let repo_root = detect_repo_root();
 
         ui.label(RichText::new("Containerlab & SR Linux").strong().size(12.0));
         egui::Grid::new("lab_env_grid").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
             ui.label(RichText::new("whitedns CLI").size(11.0).color(palette.muted));
-            let bin_txt = self
-                .binary_path
-                .as_ref()
-                .map(|_| "ready")
-                .unwrap_or("missing");
+            let bin_txt = if self.binary_path.is_some() { "ready" } else { "missing" };
             ui.label(RichText::new(bin_txt).monospace().size(11.0));
             ui.end_row();
             ui.label(RichText::new("containerlab").size(11.0).color(palette.muted));
@@ -1203,6 +1233,18 @@ impl WhiteDnsGuiApp {
                     .size(11.0),
             );
             ui.end_row();
+            ui.label(RichText::new("DOCKER_HOST").size(11.0).color(palette.muted));
+            let dh_label = dhost
+                .as_deref()
+                .map(|s| s.strip_prefix("unix:///run/").unwrap_or(s))
+                .unwrap_or("missing");
+            ui.label(
+                RichText::new(dh_label)
+                    .monospace()
+                    .size(10.5)
+                    .color(if dhost.is_some() { palette.ok } else { palette.warn }),
+            );
+            ui.end_row();
             ui.label(RichText::new("SR Linux image").size(11.0).color(palette.muted));
             ui.label(RichText::new("srlinux:25.3.3").monospace().size(11.0));
             ui.end_row();
@@ -1210,6 +1252,69 @@ impl WhiteDnsGuiApp {
             ui.label(RichText::new("172.31.250-254/24").monospace().size(11.0));
             ui.end_row();
         });
+
+        ui.add_space(6.0);
+        ui.separator();
+        ui.label(RichText::new("Auto-Generate Network Graph").strong().size(12.0));
+        egui::ComboBox::from_label("Source")
+            .width(175.0)
+            .selected_text(match self.clab_source.as_str() {
+                "all_live" => "All Labs + Live Clab",
+                "all" => "All WhiteDNS Labs",
+                "fabric" => "SR Linux Fabric",
+                "dns" => "DNS Attack Lab",
+                "soar" => "SOAR Loop Lab",
+                "base" => "Base Clab Lab",
+                "live" => "Live Clab Only",
+                _ => "All Labs + Live Clab",
+            })
+            .show_ui(ui, |ui| {
+                for (val, lbl) in [
+                    ("all_live", "All Labs + Live Clab"),
+                    ("all", "All WhiteDNS Labs"),
+                    ("fabric", "SR Linux Fabric"),
+                    ("dns", "DNS Attack Lab"),
+                    ("soar", "SOAR Loop Lab"),
+                    ("base", "Base Clab Lab"),
+                    ("live", "Live Clab Only"),
+                ] {
+                    ui.selectable_value(&mut self.clab_source, val.to_string(), lbl);
+                }
+            });
+        ui.horizontal(|ui| {
+            for (val, lbl) in [("all", "All"), ("review", "Review"), ("high", "High")] {
+                ui.selectable_value(&mut self.clab_risk_level, val.to_string(), lbl);
+            }
+            ui.checkbox(&mut self.clab_exclude_benign, "No benign");
+        });
+        ui.add_enabled_ui(!self.runner.busy, |ui| {
+            if ui.button("Generate & Load Graph").clicked() {
+                let src = self.clab_source.clone();
+                let lvl = self.clab_risk_level.clone();
+                let ex = self.clab_exclude_benign;
+                match self.runner.spawn_clab_graph(&src, self.min_risk, &lvl, ex) {
+                    Ok(()) => self.set_status(format!("Generating {src} graph (risk={lvl})..."), false),
+                    Err(e) => self.set_status(e, true),
+                }
+            }
+        });
+
+        let (mut hi, mut rev, mut low) = (0usize, 0usize, 0usize);
+        for n in &self.doc.nodes {
+            if n.lbp_risk >= 0.70 || n.prior_risk >= 0.70 {
+                hi += 1;
+            } else if n.lbp_risk >= 0.40 || n.prior_risk >= 0.40 {
+                rev += 1;
+            } else {
+                low += 1;
+            }
+        }
+        ui.label(
+            RichText::new(format!("Active graph risk: high={hi}  review={rev}  low={low}"))
+                .monospace()
+                .size(10.5)
+                .color(if hi > 0 { palette.risk } else { palette.muted }),
+        );
 
         ui.add_space(6.0);
         ui.separator();
@@ -1262,6 +1367,12 @@ impl WhiteDnsGuiApp {
                 if ui.small_button("Clab Inspect").clicked() {
                     match self.runner.spawn_lab_action("clab_inspect") {
                         Ok(()) => self.set_status("Inspecting running Containerlab labs...", false),
+                        Err(e) => self.set_status(e, true),
+                    }
+                }
+                if ui.small_button("Docker Images").clicked() {
+                    match self.runner.spawn_lab_action("docker_status") {
+                        Ok(()) => self.set_status("Listing cached Docker images...", false),
                         Err(e) => self.set_status(e, true),
                     }
                 }
@@ -1446,9 +1557,19 @@ impl WhiteDnsGuiApp {
                         );
                     }
                     if self.bottom_tab == BottomTab::Console {
+                        ui.separator();
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.console_filter)
+                                .hint_text("Filter console...")
+                                .desired_width(160.0),
+                        );
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if ui.small_button("Clear").clicked() {
                                 self.console_log.clear();
+                            }
+                            if ui.small_button("Copy All").clicked() {
+                                ui.output_mut(|o| o.copied_text = self.console_log.join("\n"));
+                                self.set_status("Copied console output to clipboard.", false);
                             }
                         });
                     }
@@ -1598,11 +1719,15 @@ impl WhiteDnsGuiApp {
     }
 
     fn draw_console(&self, ui: &mut egui::Ui, palette: &Palette) {
-        egui::ScrollArea::vertical()
+        let q = self.console_filter.trim().to_lowercase();
+        egui::ScrollArea::both()
             .id_salt("console_scroll")
             .stick_to_bottom(true)
             .show(ui, |ui| {
                 for line in &self.console_log {
+                    if !q.is_empty() && !line.to_lowercase().contains(&q) {
+                        continue;
+                    }
                     ui.label(RichText::new(line).monospace().size(11.0).color(palette.text));
                 }
             });

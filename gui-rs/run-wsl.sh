@@ -8,6 +8,18 @@ export DISPLAY="${DISPLAY:-:0}"
 export WINIT_UNIX_BACKEND="${WINIT_UNIX_BACKEND:-x11}"
 export LIBGL_ALWAYS_SOFTWARE="${LIBGL_ALWAYS_SOFTWARE:-1}"
 
+# Auto-detect dedicated Containerlab Docker socket if present (e.g. WSLg multi-daemon setups)
+if [ -z "${DOCKER_HOST:-}" ]; then
+  if [ -S "/run/docker-containerlab.sock" ]; then
+    export DOCKER_HOST="unix:///run/docker-containerlab.sock"
+  elif [ -S "/var/run/docker.sock" ]; then
+    export DOCKER_HOST="unix:///var/run/docker.sock"
+  fi
+fi
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+export WHITEDNS_ROOT="${WHITEDNS_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)}"
+
 if [ -z "${WHITEDNS_BIN:-}" ]; then
   if [ -x "$HOME/.cache/whitedns-build/whitedns" ]; then
     export WHITEDNS_BIN="$HOME/.cache/whitedns-build/whitedns"

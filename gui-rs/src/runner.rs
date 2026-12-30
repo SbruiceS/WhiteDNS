@@ -68,6 +68,22 @@ pub fn detect_repo_root() -> Option<PathBuf> {
     None
 }
 
+/// Detect Docker host socket, preferring dedicated Containerlab daemon when present.
+pub fn detect_docker_host() -> Option<String> {
+    if let Ok(env_host) = std::env::var("DOCKER_HOST") {
+        let trimmed = env_host.trim();
+        if !trimmed.is_empty() {
+            return Some(trimmed.to_string());
+        }
+    }
+    for sock in ["/run/docker-containerlab.sock", "/var/run/docker.sock"] {
+        if std::path::Path::new(sock).exists() {
+            return Some(format!("unix://{sock}"));
+        }
+    }
+    None
+}
+
 /// Check whether a CLI helper exists on PATH.
 pub fn command_exists(name: &str) -> bool {
     if let Some(path_var) = std::env::var_os("PATH") {
@@ -446,6 +462,133 @@ impl CliRunner {
         Ok(())
     }
 
+    /// Generate a Containerlab network graph with automated risk scoring & filtering
+    /// via `labs/fabric/scripts/clab-graph.py` and load it directly onto the canvas.
+    pub fn spawn_clab_graph(
+        &mut self,
+        source: &str,
+        min_risk: f64,
+        risk_level: &str,
+        exclude_benign: bool,
+    ) -> Result<(), String> {
+        if self.busy {
+            return Err("A WhiteDNS command is already running.".to_string());
+        }
+        let repo = detect_repo_root()
+            .ok_or_else(|| "Could not locate WhiteDNS repo root with labs/ directory.".to_string())?;
+        let script = repo.join("labs/fabric/scripts/clab-graph.py");
+        if !script.is_file() {
+            return Err(format!("Missing generator script: {}", script.display()));
+        }
+
+        let mut args = vec![
+            script.display().to_string(),
+            "--repo-root".to_string(),
+            repo.display().to_string(),
+            "--min-risk".to_string(),
+            format!("{:.2}", min_risk.clamp(0.0, 1.0)),
+            "--risk-level".to_string(),
+            match risk_level {
+                "review" | "high" | "critical" => risk_level.to_string(),
+                _ => "all".to_string(),
+            },
+        ];
+        let title = match source {
+            "all" => {
+                args.push("--all-labs".to_string());
+                "WhiteDNS All Labs"
+            }
+            "all_live" => {
+                args.push("--all-labs".to_string());
+                args.push("--live".to_string());
+                "All Labs + Live Clab"
+            }
+            "live" => {
+                args.push("--live".to_string());
+                "Live Containerlab"
+            }
+            "base" => {
+                args.push("--topo".to_string());
+                args.push("labs/lab.clab.yml".to_string());
+                "Base Clab Lab"
+            }
+            "dns" => {
+                args.push("--topo".to_string());
+                args.push("labs/dns/dns.clab.yml".to_string());
+                "DNS Attack Lab"
+            }
+            "fabric" => {
+                args.push("--topo".to_string());
+                args.push("labs/fabric/fabric.clab.yml".to_string());
+                "SR Linux Fabric Lab"
+            }
+            "soar" => {
+                args.push("--topo".to_string());
+                args.push("labs/soar/soar.clab.yml".to_string());
+                "SOAR Loop Lab"
+            }
+            other => return Err(format!("Unknown Containerlab graph source: '{other}'")),
+        };
+        if exclude_benign {
+            args.push("--exclude-benign".to_string());
+        }
+
+        let dhost = detect_docker_host();
+        let label = format!("clab-graph {source}");
+        self.busy = true;
+        self.active_label = label.clone();
+        let tx = self.tx.clone();
+        let title_owned = title.to_string();
+        thread::spawn(move || {
+            let _guard = FinishGuard { tx: tx.clone() };
+            let mut cmd = Command::new("python3");
+            cmd.args(&args);
+            if let Some(ref dh) = dhost {
+                cmd.env("DOCKER_HOST", dh);
+            }
+            let _ = tx.send(RunnerEvent::Log(format!("Generating graph: {label}")));
+            match cmd.output() {
+                Ok(output) => {
+                    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+                    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+                    if !stderr.is_empty() {
+                        let _ = tx.send(RunnerEvent::Log(format!("stderr: {stderr}")));
+                    }
+                    if !output.status.success() {
+                        let msg = if stderr.is_empty() {
+                            format!("{label} exited with {}", output.status)
+                        } else {
+                            format!("{label} failed: {stderr}")
+                        };
+                        let _ = tx.send(RunnerEvent::GraphLoaded(Err(msg)));
+                        return;
+                    }
+                    match GraphDocument::parse_auto(&stdout, &title_owned) {
+                        Ok(doc) => {
+                            let _ = tx.send(RunnerEvent::Log(format!(
+                                "Loaded {title_owned}: {} nodes, {} edges",
+                                doc.nodes.len(),
+                                doc.edges.len()
+                            )));
+                            let _ = tx.send(RunnerEvent::GraphLoaded(Ok(doc)));
+                        }
+                        Err(err) => {
+                            let _ = tx.send(RunnerEvent::GraphLoaded(Err(format!(
+                                "Failed to parse clab-graph JSON: {err}"
+                            ))));
+                        }
+                    }
+                }
+                Err(err) => {
+                    let _ = tx.send(RunnerEvent::GraphLoaded(Err(format!(
+                        "Failed to run python3 clab-graph.py: {err}"
+                    ))));
+                }
+            }
+        });
+        Ok(())
+    }
+
     /// Spawn an allowlisted safe Containerlab / SR Linux lab inspection action (no shell).
     pub fn spawn_lab_action(&mut self, action: &str) -> Result<(), String> {
         if self.busy {
@@ -522,6 +665,15 @@ impl CliRunner {
                 vec!["inspect".to_string(), "--all".to_string()],
                 "containerlab inspect --all".to_string(),
             ),
+            "docker_status" => (
+                PathBuf::from("docker"),
+                vec![
+                    "images".to_string(),
+                    "--format".to_string(),
+                    "{{.Repository}}:{{.Tag}} ({{.Size}})".to_string(),
+                ],
+                "docker images (auto DOCKER_HOST)".to_string(),
+            ),
             "clab_graph_hint" => {
                 let bin = detect_whitedns_binary()
                     .ok_or_else(|| "Could not locate `whitedns` binary.".to_string())?;
@@ -534,17 +686,24 @@ impl CliRunner {
             other => return Err(format!("Disallowed lab action: '{other}'")),
         };
 
+        let dhost = detect_docker_host();
         self.busy = true;
         self.active_label = label.clone();
         let tx = self.tx.clone();
         thread::spawn(move || {
             let _guard = FinishGuard { tx: tx.clone() };
+            let mut cmd = Command::new(&program);
+            cmd.args(&args);
+            if let Some(ref dh) = dhost {
+                cmd.env("DOCKER_HOST", dh);
+            }
             let _ = tx.send(RunnerEvent::Log(format!(
-                "Lab action: {} {}",
+                "Lab action: {} {} (DOCKER_HOST={})",
                 program.display(),
-                args.join(" ")
+                args.join(" "),
+                dhost.as_deref().unwrap_or("default")
             )));
-            match Command::new(&program).args(&args).output() {
+            match cmd.output() {
                 Ok(output) => {
                     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
                     let stderr = String::from_utf8_lossy(&output.stderr).to_string();

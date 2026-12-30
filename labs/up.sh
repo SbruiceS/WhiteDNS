@@ -23,9 +23,19 @@ if ! command -v docker >/dev/null 2>&1; then
   exit 1
 fi
 
+# Auto-detect Containerlab dedicated Docker socket before failing
+if [ -z "${DOCKER_HOST:-}" ]; then
+  if [ -S "/run/docker-containerlab.sock" ]; then
+    export DOCKER_HOST="unix:///run/docker-containerlab.sock"
+    echo "[whitedns-lab] Using Containerlab socket: $DOCKER_HOST"
+  elif [ -S "/var/run/docker.sock" ]; then
+    export DOCKER_HOST="unix:///var/run/docker.sock"
+  fi
+fi
+
 if ! docker info >/dev/null 2>&1; then
-  echo "Error: Docker daemon is not running (unix:///var/run/docker.sock unavailable)." >&2
-  echo "Start Docker Desktop or dockerd first, then re-run this script." >&2
+  echo "Error: Docker daemon is not reachable at ${DOCKER_HOST:-unix:///var/run/docker.sock}." >&2
+  echo "Tip: check '/run/docker-containerlab.sock' or start dockerd first." >&2
   exit 1
 fi
 
@@ -58,14 +68,24 @@ case "$MODE" in
     ;;
   up)
     pull_core_images
-    docker compose -f "$ROOT_DIR/docker-compose.yml" up -d
-    echo ""
-    echo "[whitedns-lab] Isolated lab is up (zero overlap with Nexyora)."
-    echo "  Auth DNS     : 127.0.0.1:15353 (whitedns.lab -> 198.51.100.10)"
-    echo "  Resolver DNS : 127.0.0.1:15354 (Unbound -> auth-dns)"
-    echo "  Rogue DNS    : 127.0.0.1:15355 (whitedns.lab -> 203.0.113.66)"
-    echo "  SR Linux API : http://127.0.0.1:18080 | gNMI 127.0.0.1:15740"
-    echo "  Try: docker exec wd-cli whitedns resolve whitedns.lab -S 172.31.251.20,172.31.251.30,172.31.251.40"
+    if docker compose version >/dev/null 2>&1; then
+      docker compose -f "$ROOT_DIR/docker-compose.yml" up -d
+      echo ""
+      echo "[whitedns-lab] Isolated lab is up (zero overlap with Nexyora)."
+      echo "  Auth DNS     : 127.0.0.1:15353 (whitedns.lab -> 198.51.100.10)"
+      echo "  Resolver DNS : 127.0.0.1:15354 (Unbound -> auth-dns)"
+      echo "  Rogue DNS    : 127.0.0.1:15355 (whitedns.lab -> 203.0.113.66)"
+      echo "  SR Linux API : http://127.0.0.1:18080 | gNMI 127.0.0.1:15740"
+      echo "  Try: docker exec wd-cli whitedns resolve whitedns.lab -S 172.31.251.20,172.31.251.30,172.31.251.40"
+    else
+      echo "[whitedns-lab] docker compose plugin not installed — falling back to native Containerlab deploy."
+      if command -v containerlab >/dev/null 2>&1; then
+        containerlab deploy -t "$ROOT_DIR/labs/lab.clab.yml"
+      else
+        echo "Install docker-compose-plugin or run: ./labs/up.sh clab" >&2
+        exit 1
+      fi
+    fi
     ;;
   clab)
     pull_core_images

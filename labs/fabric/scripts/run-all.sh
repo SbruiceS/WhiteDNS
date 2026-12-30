@@ -50,11 +50,24 @@ python3 "$ROOT_DIR/labs/soar/respond.py" \
   --audit-log "$OUT_DIR/soar_audit_dryrun.jsonl" > "$OUT_DIR/soar_dryrun.json"
 echo "  -> $OUT_DIR/soar_dryrun.json"
 
-echo "[7/7] Containerlab status check (optional)"
+# Auto-detect dedicated Containerlab Docker socket if present
+if [ -z "${DOCKER_HOST:-}" ]; then
+  if [ -S "/run/docker-containerlab.sock" ]; then
+    export DOCKER_HOST="unix:///run/docker-containerlab.sock"
+  elif [ -S "/var/run/docker.sock" ]; then
+    export DOCKER_HOST="unix:///var/run/docker.sock"
+  fi
+fi
+
+echo "[7/7] Containerlab status check (DOCKER_HOST=${DOCKER_HOST:-default})"
 if command -v containerlab >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
   containerlab inspect --all || true
+  python3 "$ROOT_DIR/labs/fabric/scripts/clab-graph.py" --all-labs --live --out "$OUT_DIR/clab_full_graph.json"
+  python3 "$ROOT_DIR/labs/fabric/scripts/clab-graph.py" --all-labs --live --risk-level high --exclude-benign --out "$OUT_DIR/clab_high_risk.json"
 else
-  echo "  Docker daemon not running — skipping live containerlab inspect (all offline/CLI integrations succeeded)."
+  echo "  Docker daemon not reachable — generating offline topology & risk graphs."
+  python3 "$ROOT_DIR/labs/fabric/scripts/clab-graph.py" --all-labs --out "$OUT_DIR/clab_full_graph.json"
+  python3 "$ROOT_DIR/labs/fabric/scripts/clab-graph.py" --all-labs --risk-level high --exclude-benign --out "$OUT_DIR/clab_high_risk.json"
 fi
 
 if [ -n "$DOMAIN" ]; then

@@ -6,7 +6,7 @@
 use crate::layout::LayoutState;
 use crate::model::{GraphDocument, GraphNode};
 use crate::theme::{ColorBy, Palette};
-use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Rounding, Sense, Stroke, Vec2};
+use eframe::egui::{self, Color32, FontId, Pos2, Rect, Rounding, Sense, Stroke, Vec2};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub struct CanvasState {
@@ -398,17 +398,14 @@ pub fn show_graph_canvas(
             } else {
                 etype.to_string()
             };
-            painter.text(
-                mid,
-                Align2::CENTER_CENTER,
-                txt,
-                FontId::monospace(10.5),
-                if on_path {
-                    palette.path_highlight
-                } else {
-                    palette.muted
-                },
-            );
+            let galley = painter.layout_no_wrap(txt, FontId::monospace(10.0), if on_path {
+                palette.path_highlight
+            } else {
+                palette.muted
+            });
+            let pill = egui::Rect::from_center_size(mid, galley.size() + Vec2::new(8.0, 3.0));
+            painter.rect_filled(pill, Rounding::same(3.0), palette.label_pill);
+            painter.galley(pill.min + Vec2::new(4.0, 1.5), galley, palette.muted);
         }
     }
 
@@ -440,6 +437,14 @@ pub fn show_graph_canvas(
             (fill.a() as f32 * alpha) as u8,
         );
 
+        if n.lbp_risk >= 0.70 && !n.benign_hub && !dimmed {
+            painter.circle_stroke(
+                sp,
+                r + 3.0,
+                Stroke::new(1.5, Color32::from_rgba_unmultiplied(palette.risk.r(), palette.risk.g(), palette.risk.b(), 195)),
+            );
+        }
+
         if is_sel || on_path || is_hov {
             let ring_col = if on_path {
                 palette.path_highlight
@@ -448,23 +453,67 @@ pub fn show_graph_canvas(
             } else {
                 palette.accent
             };
-            painter.circle_stroke(sp, r + 4.5, Stroke::new(2.2, ring_col));
+            painter.circle_stroke(sp, r + 5.5, Stroke::new(2.2, ring_col));
         }
 
-        painter.circle_filled(sp, r, draw_fill);
-        painter.circle_stroke(
-            sp,
-            r,
-            Stroke::new(
-                if n.benign_hub { 2.0 } else { 1.2 },
-                Color32::from_rgba_unmultiplied(
-                    palette.panel_bg.r(),
-                    palette.panel_bg.g(),
-                    palette.panel_bg.b(),
-                    (230.0 * alpha) as u8,
-                ),
-            ),
+        let border_col = Color32::from_rgba_unmultiplied(
+            palette.panel_bg.r(),
+            palette.panel_bg.g(),
+            palette.panel_bg.b(),
+            (235.0 * alpha) as u8,
         );
+        let border_stroke = Stroke::new(if n.benign_hub { 2.0 } else { 1.3 }, border_col);
+
+        // Soft drop shadow for clean figure-ground separation
+        let shadow = Color32::from_rgba_unmultiplied(0, 0, 0, if palette.dark { (58.0 * alpha) as u8 } else { (26.0 * alpha) as u8 });
+        let sh_pos = sp + Vec2::new(0.0, 2.0);
+
+        match n.node_type.as_str() {
+            "SrLinux" | "Router" | "Soar" => {
+                let s = egui::Rect::from_center_size(sp, Vec2::splat(r * 1.9));
+                let sh = egui::Rect::from_center_size(sh_pos, Vec2::splat(r * 1.9));
+                painter.rect_filled(sh, Rounding::same((r * 0.35).max(3.0)), shadow);
+                painter.rect_filled(s, Rounding::same((r * 0.35).max(3.0)), draw_fill);
+                painter.rect_stroke(s, Rounding::same((r * 0.35).max(3.0)), border_stroke);
+            }
+            "AnycastVip" | "Asn" | "MgmtSubnet" | "PolicyRule" => {
+                let d = r * 1.25;
+                let pts = vec![
+                    sp + Vec2::new(0.0, -d),
+                    sp + Vec2::new(d, 0.0),
+                    sp + Vec2::new(0.0, d),
+                    sp + Vec2::new(-d, 0.0),
+                ];
+                let sh_pts = vec![
+                    sh_pos + Vec2::new(0.0, -d),
+                    sh_pos + Vec2::new(d, 0.0),
+                    sh_pos + Vec2::new(0.0, d),
+                    sh_pos + Vec2::new(-d, 0.0),
+                ];
+                painter.add(egui::Shape::convex_polygon(sh_pts, shadow, Stroke::NONE));
+                painter.add(egui::Shape::convex_polygon(pts, draw_fill, border_stroke));
+            }
+            "RogueNode" => {
+                let d = r * 1.32;
+                let pts = vec![
+                    sp + Vec2::new(0.0, -d),
+                    sp + Vec2::new(d * 0.96, d * 0.78),
+                    sp + Vec2::new(-d * 0.96, d * 0.78),
+                ];
+                let sh_pts = vec![
+                    sh_pos + Vec2::new(0.0, -d),
+                    sh_pos + Vec2::new(d * 0.96, d * 0.78),
+                    sh_pos + Vec2::new(-d * 0.96, d * 0.78),
+                ];
+                painter.add(egui::Shape::convex_polygon(sh_pts, shadow, Stroke::NONE));
+                painter.add(egui::Shape::convex_polygon(pts, draw_fill, border_stroke));
+            }
+            _ => {
+                painter.circle_filled(sh_pos, r, shadow);
+                painter.circle_filled(sp, r, draw_fill);
+                painter.circle_stroke(sp, r, border_stroke);
+            }
+        }
 
         // Pin marker dot
         if layout.pinned.get(i).copied().unwrap_or(false) && !dimmed {

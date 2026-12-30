@@ -106,6 +106,12 @@ jobs:
             bash -n "$s"
           done
 
+      - name: Verify Containerlab graph automation & risk filter
+        run: |
+          python3 labs/fabric/scripts/clab-graph.py --all-labs --out /tmp/clab_all.json
+          python3 labs/fabric/scripts/clab-graph.py --all-labs --risk-level high --exclude-benign --out /tmp/clab_high.json
+          python3 -c "import json; a=json.load(open('/tmp/clab_all.json')); h=json.load(open('/tmp/clab_high.json')); assert len(a['nodes'])>=20 and len(a['edges'])>=25 and len(h['nodes'])>=2; print('clab-graph OK:', len(a['nodes']), 'nodes,', len(a['edges']), 'edges,', len(h['nodes']), 'high-risk')"
+
       - name: Run Phase 1, 2, and 3 unit tests
         run: |
           python3 -m unittest discover -s labs/dns/tests -v
