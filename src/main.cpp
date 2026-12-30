@@ -1431,7 +1431,14 @@ int main(int argc, char* argv[]) {
             auto rs = servers_to_use(opt);
             auto sinkholes = core::parse_sinkhole_list(opt.sinkhole_ips_csv);
             auto live = core::build_live_kg(opt.domain, rs, sinkholes);
-            std::cout << live.summary_json << "\n";
+            const int64_t now_ts = static_cast<int64_t>(std::time(nullptr));
+            if (opt.format == "full-json") {
+                std::cout << live.graph.to_full_json(now_ts) << "\n";
+            } else if (opt.format == "gui" || opt.arg2 == "gui" || opt.arg2 == "--gui") {
+                std::cout << live.graph.render_gui(now_ts, opt.domain);
+            } else {
+                std::cout << live.summary_json << "\n";
+            }
             if (!opt.export_stix_path.empty()) {
                 std::ofstream out(opt.export_stix_path);
                 if (!out) {

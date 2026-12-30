@@ -160,6 +160,14 @@ public:
     // Summary telemetry JSON snapshot of graph structure, communities, PageRank, and LBP risk.
     std::string to_summary_json(int64_t now_sec) const;
 
+    // Complete JSON export containing every node (community, PageRank, HITS, LBP risk)
+    // and every typed edge (weight, confidence, effective_weight, source).
+    std::string to_full_json(int64_t now_sec) const;
+
+    // Box-drawn terminal GUI showing summary, Louvain communities, PageRank bars,
+    // HITS hub/authority scores, LBP risk, and complete edge table.
+    std::string render_gui(int64_t now_sec, const std::string& title = "") const;
+
 private:
     std::vector<KgNode> nodes_;
     std::vector<KgEdge> edges_;

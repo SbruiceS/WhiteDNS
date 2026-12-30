@@ -1112,4 +1112,130 @@ std::string DnsKnowledgeGraph::to_summary_json(int64_t now_sec) const {
     return out.str();
 }
 
+std::string DnsKnowledgeGraph::to_full_json(int64_t now_sec) const {
+    const auto comm = louvain_communities(now_sec);
+    const double q = modularity(comm, now_sec);
+    const auto pr = pagerank(now_sec);
+    const auto h = hits(now_sec);
+    const auto lbp = propagate_risk_lbp(now_sec);
+
+    std::set<int> unique_comms;
+    for (const auto& kv : comm) unique_comms.insert(kv.second);
+
+    std::ostringstream out;
+    out << "{"
+        << "\"node_count\":" << nodes_.size()
+        << ",\"edge_count\":" << edges_.size()
+        << ",\"now_sec\":" << now_sec
+        << ",\"community_count\":" << unique_comms.size()
+        << ",\"modularity\":" << format_double(q);
+
+    out << ",\"nodes\":[";
+    for (size_t i = 0; i < nodes_.size(); ++i) {
+        if (i > 0) out << ",";
+        const auto& n = nodes_[i];
+        const auto cit = comm.find(n.id);
+        const auto pit = pr.find(n.id);
+        const auto hhit = h.hubs.find(n.id);
+        const auto hait = h.authorities.find(n.id);
+        const auto lit = lbp.find(n.id);
+        out << "{\"id\":" << n.id
+            << ",\"type\":\"" << kg_node_type_name(n.type) << "\""
+            << ",\"key\":\"" << json_escape(n.key) << "\""
+            << ",\"community\":" << (cit != comm.end() ? cit->second : 0)
+            << ",\"benign_hub\":" << (n.is_benign_hub ? "true" : "false")
+            << ",\"prior_risk\":" << format_double(n.prior_risk)
+            << ",\"pagerank\":" << format_double(pit != pr.end() ? pit->second : 0.0)
+            << ",\"hits_hub\":" << format_double(hhit != h.hubs.end() ? hhit->second : 0.0)
+            << ",\"hits_auth\":" << format_double(hait != h.authorities.end() ? hait->second : 0.0)
+            << ",\"lbp_risk\":" << format_double(lit != lbp.end() ? lit->second : 0.0)
+            << "}";
+    }
+    out << "]";
+
+    out << ",\"edges\":[";
+    for (size_t i = 0; i < edges_.size(); ++i) {
+        if (i > 0) out << ",";
+        const auto& e = edges_[i];
+        const double ew = effective_edge_weight(e, now_sec);
+        out << "{\"src\":" << e.src
+            << ",\"dst\":" << e.dst
+            << ",\"src_key\":\"" << json_escape(e.src < nodes_.size() ? nodes_[e.src].key : "") << "\""
+            << ",\"dst_key\":\"" << json_escape(e.dst < nodes_.size() ? nodes_[e.dst].key : "") << "\""
+            << ",\"type\":\"" << kg_edge_type_name(e.type) << "\""
+            << ",\"weight\":" << format_double(e.weight)
+            << ",\"confidence\":" << format_double(e.confidence)
+            << ",\"effective_weight\":" << format_double(ew)
+            << ",\"source\":\"" << json_escape(e.source) << "\""
+            << "}";
+    }
+    out << "]}";
+    return out.str();
+}
+
+std::string DnsKnowledgeGraph::render_gui(int64_t now_sec, const std::string& title) const {
+    const auto comm = louvain_communities(now_sec);
+    const double q = modularity(comm, now_sec);
+    const auto pr = pagerank(now_sec);
+    const auto h = hits(now_sec);
+    const auto lbp = propagate_risk_lbp(now_sec);
+
+    std::map<int, std::vector<uint32_t>> groups;
+    for (const auto& kv : comm) groups[kv.second].push_back(kv.first);
+
+    double max_pr = 1e-12;
+    for (const auto& kv : pr) max_pr = (std::max)(max_pr, kv.second);
+
+    auto bar = [](double val, double vmax, int width) -> std::string {
+        int filled = vmax > 0.0 ? static_cast<int>((val / vmax) * width + 0.5) : 0;
+        filled = (std::max)(0, (std::min)(width, filled));
+        std::string s;
+        for (int i = 0; i < filled; ++i) s += "#";
+        for (int i = filled; i < width; ++i) s += ".";
+        return s;
+    };
+
+    std::ostringstream out;
+    out << "╔══════════════════════════════════════════════════════════════════════════════╗\n";
+    out << "║ WhiteDNS Graph Intelligence GUI"
+        << (title.empty() ? "" : ("  —  " + title)) << "\n";
+    out << "║ Nodes: " << nodes_.size()
+        << "  |  Edges: " << edges_.size()
+        << "  |  Communities: " << groups.size()
+        << "  |  Modularity Q: " << format_double(q) << "\n";
+    out << "╚══════════════════════════════════════════════════════════════════════════════╝\n\n";
+
+    out << "┌─ LOUVAIN COMMUNITIES (" << groups.size() << ") ───────────────────────────────────────────────┐\n";
+    for (const auto& g : groups) {
+        out << "│ [C" << g.first << "] (" << g.second.size() << " node" << (g.second.size() == 1 ? "" : "s") << ")\n";
+        for (uint32_t id : g.second) {
+            const auto& n = nodes_[id];
+            const double pval = pr.count(id) ? pr.at(id) : 0.0;
+            const double hval = h.hubs.count(id) ? h.hubs.at(id) : 0.0;
+            const double aval = h.authorities.count(id) ? h.authorities.at(id) : 0.0;
+            const double rval = lbp.count(id) ? lbp.at(id) : 0.0;
+            out << "│   #" << id << " [" << kg_node_type_name(n.type) << "] " << n.key
+                << (n.is_benign_hub ? " (benign-hub)" : "") << "\n"
+                << "│      PR=" << format_double(pval) << " [" << bar(pval, max_pr, 16) << "]"
+                << "  Hub=" << format_double(hval)
+                << "  Auth=" << format_double(aval)
+                << "  LBP=" << format_double(rval) << "\n";
+        }
+    }
+    out << "└──────────────────────────────────────────────────────────────────────────────┘\n\n";
+
+    out << "┌─ DIRECTED EDGES (" << edges_.size() << ") ────────────────────────────────────────────────────┐\n";
+    for (size_t i = 0; i < edges_.size(); ++i) {
+        const auto& e = edges_[i];
+        const std::string sk = e.src < nodes_.size() ? nodes_[e.src].key : std::to_string(e.src);
+        const std::string dk = e.dst < nodes_.size() ? nodes_[e.dst].key : std::to_string(e.dst);
+        out << "│ " << (i + 1) << ". " << sk
+            << " --[" << kg_edge_type_name(e.type) << "]--> " << dk
+            << "  (w=" << format_double(effective_edge_weight(e, now_sec))
+            << (e.source.empty() ? "" : (", src=" + e.source)) << ")\n";
+    }
+    out << "└──────────────────────────────────────────────────────────────────────────────┘\n";
+    return out.str();
+}
+
 } // namespace whitedns::core
