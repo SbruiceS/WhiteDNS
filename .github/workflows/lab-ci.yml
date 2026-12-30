@@ -39,10 +39,10 @@ jobs:
 
           compose = yaml.safe_load(pathlib.Path("docker-compose.yml").read_text())
           clabs = [
-              ("base", pathlib.Path("labs/whitedns-srlinux.clab.yml"), "whitedns-dns-range", "wdlab", "whitedns-clab-mgmt", "172.31.250.0/24"),
-              ("phase1", pathlib.Path("labs/phase1-dns/whitedns-dns.clab.yml"), "whitedns-p1-dns", "wdlab1", "whitedns-p1-mgmt", "172.31.252.0/24"),
-              ("phase2", pathlib.Path("labs/phase2-srlinux-fabric/whitedns-fabric.clab.yml"), "whitedns-p2-fabric", "wdlab2", "whitedns-p2-mgmt", "172.31.253.0/24"),
-              ("phase3", pathlib.Path("labs/phase3-soar/whitedns-soar.clab.yml"), "whitedns-p3-soar", "wdlab3", "whitedns-p3-mgmt", "172.31.254.0/24"),
+              ("base", pathlib.Path("labs/lab.clab.yml"), "whitedns-dns-range", "wdlab", "whitedns-clab-mgmt", "172.31.250.0/24"),
+              ("phase1", pathlib.Path("labs/dns/dns.clab.yml"), "whitedns-p1-dns", "wdlab1", "whitedns-p1-mgmt", "172.31.252.0/24"),
+              ("phase2", pathlib.Path("labs/fabric/fabric.clab.yml"), "whitedns-p2-fabric", "wdlab2", "whitedns-p2-mgmt", "172.31.253.0/24"),
+              ("phase3", pathlib.Path("labs/soar/soar.clab.yml"), "whitedns-p3-soar", "wdlab3", "whitedns-p3-mgmt", "172.31.254.0/24"),
           ]
 
           assert compose["name"] == "whitedns-lab", f"unexpected compose name: {compose['name']}"
@@ -102,15 +102,15 @@ jobs:
 
       - name: Validate shell scripts syntax
         run: |
-          for s in labs/bootstrap.sh labs/phase1-dns/scripts/*.sh labs/phase2-srlinux-fabric/scripts/*.sh; do
+          for s in labs/up.sh labs/dns/scripts/*.sh labs/fabric/scripts/*.sh; do
             bash -n "$s"
           done
 
       - name: Run Phase 1, 2, and 3 unit tests
         run: |
-          python3 -m unittest discover -s labs/phase1-dns/tests -v
-          python3 -m unittest discover -s labs/phase2-srlinux-fabric/tests -v
-          python3 -m unittest discover -s labs/phase3-soar/tests -v
+          python3 -m unittest discover -s labs/dns/tests -v
+          python3 -m unittest discover -s labs/fabric/tests -v
+          python3 -m unittest discover -s labs/soar/tests -v
 
       - name: Verify GHCR images are publicly pullable (manual dispatch)
         if: github.event_name == 'workflow_dispatch' && inputs.pull_images

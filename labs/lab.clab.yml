@@ -1,0 +1,70 @@
+# WhiteDNS Isolated Containerlab Topology (Nokia SR Linux + DNS Range)
+#
+# Strict isolation from Nexyora / other Containerlab topologies:
+#   - Topology name: whitedns-dns-range
+#   - Prefix:        wdlab  (containers named wdlab-whitedns-dns-range-*)
+#   - Mgmt network:  whitedns-clab-mgmt (172.31.250.0/24)
+#   - External access disabled (safe isolated lab)
+#
+# Deploy from host (native Containerlab) or inside wd-containerlab:
+#   containerlab deploy -t labs/lab.clab.yml
+# Destroy (only removes this WhiteDNS lab, never touches Nexyora):
+#   containerlab destroy -t labs/lab.clab.yml --cleanup
+
+name: whitedns-dns-range
+prefix: wdlab
+
+mgmt:
+  network: whitedns-clab-mgmt
+  ipv4-subnet: 172.31.250.0/24
+  external-access: false
+
+topology:
+  defaults:
+    restart-policy: "no"
+
+  nodes:
+    # Nokia SR Linux switch/router fabric node (free license-less container)
+    srl-wd-1:
+      kind: nokia_srlinux
+      image: ghcr.io/nokia/srlinux:25.3.3
+      mgmt-ipv4: 172.31.250.10
+
+    # Authoritative BIND 9 DNS server (RFC 5737 test zone whitedns.lab)
+    auth-dns:
+      kind: linux
+      image: internetsystemsconsortium/bind9:9.20
+      mgmt-ipv4: 172.31.250.20
+      binds:
+        - ./configs/bind9/named.conf:/etc/bind/named.conf:ro
+        - ./configs/bind9/db.whitedns.lab:/etc/bind/db.whitedns.lab:ro
+
+    # Validating recursive resolver (Unbound)
+    resolver-dns:
+      kind: linux
+      image: mvance/unbound:1.22.0
+      mgmt-ipv4: 172.31.250.30
+      binds:
+        - ./configs/unbound/unbound.clab.conf:/opt/unbound/etc/unbound/unbound.conf:ro
+
+    # Conflicting / rogue DNS responder (CoreDNS) for poison-gate tests
+    rogue-dns:
+      kind: linux
+      image: coredns/coredns:latest
+      mgmt-ipv4: 172.31.250.40
+      cmd: -conf /etc/coredns/Corefile
+      binds:
+        - ./configs/coredns/Corefile:/etc/coredns/Corefile:ro
+
+    # Lightweight Linux probe / packet-capture runner
+    wd-runner:
+      kind: linux
+      image: debian:bookworm-slim
+      mgmt-ipv4: 172.31.250.50
+      cmd: sleep infinity
+
+  links:
+    - endpoints: ["wd-runner:eth1", "srl-wd-1:e1-1"]
+    - endpoints: ["auth-dns:eth1", "srl-wd-1:e1-2"]
+    - endpoints: ["resolver-dns:eth1", "srl-wd-1:e1-3"]
+    - endpoints: ["rogue-dns:eth1", "srl-wd-1:e1-4"]

@@ -170,19 +170,19 @@ docker compose up -d
 docker compose pull
 
 # Or use the helper script (Linux/WSL2):
-./labs/bootstrap.sh up       # up | pull | clab | down
+./labs/up.sh up       # up | pull | clab | down
 ```
 
 Windows PowerShell:
 
 ```powershell
-.\labs\bootstrap.ps1 up      # up | pull | clab | down
+.\labs\up.ps1 up      # up | pull | clab | down
 ```
 
 To deploy the isolated Containerlab topology directly:
 
 ```bash
-docker exec -it wd-containerlab containerlab deploy -t /workspace/labs/whitedns-srlinux.clab.yml
+docker exec -it wd-containerlab containerlab deploy -t /workspace/labs/lab.clab.yml
 ```
 
 ### Multi-lab isolation (safe alongside Nexyora or other labs)

@@ -1,0 +1,85 @@
+# WhiteDNS Phase 1: Pure DNS Attack Lab & CI Regression Suite
+#
+# Strict isolation invariants:
+#   - Topology name: whitedns-p1-dns
+#   - Prefix:        wdlab1 (containers named wdlab1-whitedns-p1-dns-*)
+#   - Mgmt network:  whitedns-p1-mgmt (172.31.252.0/24)
+#   - External access disabled (RFC 5737 / .lab test fixtures only)
+#
+# Deploy:
+#   containerlab deploy -t labs/dns/dns.clab.yml
+# Destroy:
+#   containerlab destroy -t labs/dns/dns.clab.yml --cleanup
+
+name: whitedns-p1-dns
+prefix: wdlab1
+
+mgmt:
+  network: whitedns-p1-mgmt
+  ipv4-subnet: 172.31.252.0/24
+  external-access: false
+
+topology:
+  defaults:
+    restart-policy: "no"
+
+  nodes:
+    # Clean authoritative BIND 9 server for good.whitedns.lab (198.51.100.10)
+    auth-good:
+      kind: linux
+      image: internetsystemsconsortium/bind9:9.20
+      mgmt-ipv4: 172.31.252.10
+      binds:
+        - ./configs/bind9-good/named.conf:/etc/bind/named.conf:ro
+        - ./configs/bind9-good/db.good.whitedns.lab:/etc/bind/db.good.whitedns.lab:ro
+
+    # Authoritative BIND 9 fixture for broken.whitedns.lab (expired RRSIG / DS mismatch)
+    auth-broken-dnssec:
+      kind: linux
+      image: internetsystemsconsortium/bind9:9.20
+      mgmt-ipv4: 172.31.252.11
+      binds:
+        - ./configs/bind9-broken/named.conf:/etc/bind/named.conf:ro
+        - ./configs/bind9-broken/db.broken.whitedns.lab:/etc/bind/db.broken.whitedns.lab:ro
+
+    # Authoritative BIND 9 server for big.whitedns.lab (>1232 byte UDP TXT payload)
+    auth-oversized:
+      kind: linux
+      image: internetsystemsconsortium/bind9:9.20
+      mgmt-ipv4: 172.31.252.12
+      binds:
+        - ./configs/bind9-oversized/named.conf:/etc/bind/named.conf:ro
+        - ./configs/bind9-oversized/db.big.whitedns.lab:/etc/bind/db.big.whitedns.lab:ro
+
+    # Recursive resolver forwarding lab zones to pinned authoritative nodes
+    resolver-unbound:
+      kind: linux
+      image: mvance/unbound:1.22.0
+      mgmt-ipv4: 172.31.252.20
+      binds:
+        - ./configs/unbound/unbound.conf:/opt/unbound/etc/unbound/unbound.conf:ro
+
+    # Rogue CoreDNS responder returning spoofed 203.0.113.66 for poison-gate tests
+    rogue-coredns:
+      kind: linux
+      image: coredns/coredns:latest
+      mgmt-ipv4: 172.31.252.30
+      cmd: -conf /etc/coredns/Corefile
+      binds:
+        - ./configs/coredns/Corefile:/etc/coredns/Corefile:ro
+
+    # Passive DNS sensor capturing JSON dns.log via Zeek
+    zeek:
+      kind: linux
+      image: zeek/zeek:latest
+      mgmt-ipv4: 172.31.252.40
+      cmd: sh -c "mkdir -p /tmp/zeek-logs && cd /tmp/zeek-logs && exec zeek -C -i eth0 /etc/zeek/local.zeek"
+      binds:
+        - ./configs/zeek/local.zeek:/etc/zeek/local.zeek:ro
+
+    # Lightweight probe and test runner container
+    wd-runner:
+      kind: linux
+      image: debian:bookworm-slim
+      mgmt-ipv4: 172.31.252.50
+      cmd: sleep infinity

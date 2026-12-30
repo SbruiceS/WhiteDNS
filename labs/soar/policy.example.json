@@ -1,0 +1,30 @@
+{
+  "policy_name": "whitedns-soar-default",
+  "require_3_gates": true,
+  "max_ttl_sec": 3600,
+  "min_prefix_len": 16,
+  "rpz_zone": "rpz.whitedns.lab",
+  "srl_endpoint": "https://172.31.254.10/jsonrpc",
+  "srl_acl_name": "whitedns-soar-block",
+  "srl_sequence_start": 100,
+  "srl_include_cpm_filter": true,
+  "allowlist_domains": [
+    "internal.lab",
+    "*.internal.lab",
+    "ns1.whitedns.lab",
+    "dns.whitedns.lab"
+  ],
+  "protected_cidrs": [
+    "172.31.254.0/24",
+    "192.0.2.0/28",
+    "198.51.100.2/32"
+  ],
+  "suppressions": [
+    {
+      "rule_id": "WDNS-MAINT-001",
+      "domain": "maint.whitedns.lab",
+      "reason": "Scheduled maintenance window (example expired suppression)",
+      "expires_utc": "2020-01-01T00:00:00Z"
+    }
+  ]
+}
