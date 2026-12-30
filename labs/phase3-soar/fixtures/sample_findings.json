@@ -1,0 +1,82 @@
+{
+  "schema": "whitedns.grc.workpaper.v2",
+  "tool": "WhiteDNS",
+  "source_audit_digest": "a3f5c91e0b42d8e6f1907c2b4a5d8e9f0c1b2a3d4e5f60718293a4b5c6d7e8f9",
+  "generated_at_utc": "2026-12-30T16:00:00Z",
+  "findings": [
+    {
+      "finding_id": "SANS-POISON-007",
+      "source_type": "poison",
+      "domain": "evil-c2.whitedns.lab",
+      "ipv4": "203.0.113.99",
+      "stage": "CONFIRMED",
+      "confirmed": true,
+      "gates_passed": 3,
+      "severity": "critical",
+      "ttl_sec": 7200,
+      "reason": "Multi-resolver disagreement + TTL anomaly + authoritative mismatch (3/3 gates passed)"
+    },
+    {
+      "finding_id": "WDNS-ANOM-101",
+      "source_type": "poison",
+      "domain": "maybe.whitedns.lab",
+      "ipv4": "203.0.113.50",
+      "stage": "ANOMALY",
+      "confirmed": false,
+      "gates_passed": 1,
+      "severity": "medium",
+      "reason": "Single-gate divergence observed; awaiting quorum confirmation"
+    },
+    {
+      "finding_id": "WDNS-AUTO-001",
+      "source_type": "audit",
+      "domain": "flaky.whitedns.lab",
+      "stage": "INCONCLUSIVE",
+      "confirmed": false,
+      "gates_passed": 0,
+      "outcome": "timeout",
+      "severity": "info",
+      "reason": "Upstream probe timeout; inconclusive and non-actionable"
+    },
+    {
+      "finding_id": "SANS-POISON-007-ALLOW",
+      "source_type": "poison",
+      "domain": "safe.internal.lab",
+      "ipv4": "198.51.100.44",
+      "stage": "CONFIRMED",
+      "confirmed": true,
+      "gates_passed": 3,
+      "severity": "high",
+      "reason": "Confirmed finding on allowlisted protected internal domain (must be skipped)"
+    },
+    {
+      "finding_id": "WDNS-MAINT-001",
+      "source_type": "tunnel-scan",
+      "domain": "maint.whitedns.lab",
+      "ipv4": "203.0.113.88",
+      "stage": "CONFIRMED",
+      "confirmed": true,
+      "gates_passed": 3,
+      "tunnel_anomaly": true,
+      "severity": "high",
+      "ttl_sec": 1800,
+      "suppression": {
+        "rule_id": "WDNS-MAINT-001",
+        "reason": "Prior scheduled maintenance window",
+        "expires_utc": "2020-01-01T00:00:00Z"
+      },
+      "reason": "Confirmed tunneling beacon whose suppression window has expired (must enforce)"
+    },
+    {
+      "finding_id": "WDNS-INJECT-001",
+      "source_type": "poison",
+      "domain": "bad;rm -rf /",
+      "ipv4": "203.0.113.200",
+      "stage": "CONFIRMED",
+      "confirmed": true,
+      "gates_passed": 3,
+      "severity": "high",
+      "reason": "Malformed domain injection attempt (must be rejected safely)"
+    }
+  ]
+}

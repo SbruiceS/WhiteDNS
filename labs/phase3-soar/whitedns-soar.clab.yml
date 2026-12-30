@@ -1,0 +1,64 @@
+# WhiteDNS Phase 3: Closed-Loop Active Defense (SOAR Controller)
+# Isolated Containerlab topology (strictly separated from all other labs):
+#   - Topology name: whitedns-p3-soar
+#   - Prefix:        wdlab3
+#   - Mgmt network:  whitedns-p3-mgmt (172.31.254.0/24)
+#   - External access disabled (offline RFC 5737 test range)
+#
+# Deploy:
+#   containerlab deploy -t labs/phase3-soar/whitedns-soar.clab.yml
+# Destroy (only removes wdlab3):
+#   containerlab destroy -t labs/phase3-soar/whitedns-soar.clab.yml --cleanup
+
+name: whitedns-p3-soar
+prefix: wdlab3
+
+mgmt:
+  network: whitedns-p3-mgmt
+  ipv4-subnet: 172.31.254.0/24
+  external-access: false
+
+topology:
+  defaults:
+    restart-policy: "no"
+
+  nodes:
+    # Nokia SR Linux edge router/filter enforcement target (JSON-RPC / gNMI)
+    srl-edge:
+      kind: nokia_srlinux
+      image: ghcr.io/nokia/srlinux:25.3.3
+      mgmt-ipv4: 172.31.254.10
+      startup-config: ./configs/srlinux/srl-edge.cfg
+
+    # Validating recursive resolver enforcing Unbound local-zone / RPZ blocks
+    rpz-unbound:
+      kind: linux
+      image: mvance/unbound:1.22.0
+      mgmt-ipv4: 172.31.254.20
+      binds:
+        - ./configs/unbound/unbound.conf:/opt/unbound/etc/unbound/unbound.conf:ro
+
+    # Authoritative BIND 9 server hosting the RFC 5737 lab & RPZ zone
+    auth-lab:
+      kind: linux
+      image: internetsystemsconsortium/bind9:9.20
+      mgmt-ipv4: 172.31.254.30
+      binds:
+        - ./configs/bind9/named.conf:/etc/bind/named.conf:ro
+        - ./configs/bind9/db.soar.whitedns.lab:/etc/bind/db.soar.whitedns.lab:ro
+
+    # Closed-loop SOAR controller (Python 3 stdlib only, dry-run by default)
+    soar-controller:
+      kind: linux
+      image: python:3.12-slim
+      mgmt-ipv4: 172.31.254.40
+      cmd: sleep infinity
+      binds:
+        - ./controller.py:/opt/whitedns-soar/controller.py:ro
+        - ./config.example.json:/opt/whitedns-soar/config.example.json:ro
+        - ./fixtures:/opt/whitedns-soar/fixtures:ro
+
+  links:
+    - endpoints: ["soar-controller:eth1", "srl-edge:e1-1"]
+    - endpoints: ["rpz-unbound:eth1", "srl-edge:e1-2"]
+    - endpoints: ["auth-lab:eth1", "srl-edge:e1-3"]

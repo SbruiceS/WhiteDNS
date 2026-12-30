@@ -1,0 +1,13 @@
+# Deliberately conflicting CoreDNS responder for WhiteDNS Phase 1 poison-gate tests.
+# Returns RFC 5737 TEST-NET-3 (203.0.113.66) for good.whitedns.lab and broken.whitedns.lab
+# to trigger answer disagreement against authoritative 198.51.100.10 / 198.51.100.11.
+.:53 {
+    template IN A good.whitedns.lab {
+        answer "{{ .Name }} 60 IN A 203.0.113.66"
+    }
+    template IN A broken.whitedns.lab {
+        answer "{{ .Name }} 60 IN A 203.0.113.66"
+    }
+    log
+    errors
+}

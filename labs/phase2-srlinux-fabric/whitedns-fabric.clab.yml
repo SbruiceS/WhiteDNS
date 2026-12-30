@@ -1,0 +1,134 @@
+# WhiteDNS Phase 2 Isolated Containerlab Topology
+# Nokia SR Linux Leaf/Spine Fabric, BGP Anycast, netem, cpm-filter & Telemetry Lab
+#
+# Strict isolation from Nexyora and Phase 1 WhiteDNS lab:
+#   - Topology name: whitedns-p2-fabric
+#   - Prefix:        wdlab2  (containers named wdlab2-whitedns-p2-fabric-*)
+#   - Mgmt network:  whitedns-p2-mgmt (172.31.253.0/24)
+#   - External access disabled (isolated RFC 5737 / .lab test range)
+#
+# Deploy (WSL Ubuntu / Linux with Containerlab):
+#   containerlab deploy -t labs/phase2-srlinux-fabric/whitedns-fabric.clab.yml
+# Destroy (only removes this Phase 2 WhiteDNS lab):
+#   containerlab destroy -t labs/phase2-srlinux-fabric/whitedns-fabric.clab.yml --cleanup
+
+name: whitedns-p2-fabric
+prefix: wdlab2
+
+mgmt:
+  network: whitedns-p2-mgmt
+  ipv4-subnet: 172.31.253.0/24
+  external-access: false
+
+topology:
+  defaults:
+    restart-policy: "no"
+
+  nodes:
+    # ------------------------------------------------------------------
+    # Nokia SR Linux Leaf/Spine Fabric (AS 65000 / 65001 / 65002)
+    # ------------------------------------------------------------------
+    spine1:
+      kind: nokia_srlinux
+      type: ixrd3
+      image: ghcr.io/nokia/srlinux:25.3.3
+      mgmt-ipv4: 172.31.253.10
+      startup-config: ./configs/srlinux/spine1.cfg
+
+    leaf1:
+      kind: nokia_srlinux
+      type: ixrd2l
+      image: ghcr.io/nokia/srlinux:25.3.3
+      mgmt-ipv4: 172.31.253.11
+      startup-config: ./configs/srlinux/leaf1.cfg
+
+    leaf2:
+      kind: nokia_srlinux
+      type: ixrd2l
+      image: ghcr.io/nokia/srlinux:25.3.3
+      mgmt-ipv4: 172.31.253.12
+      startup-config: ./configs/srlinux/leaf2.cfg
+
+    # ------------------------------------------------------------------
+    # FRR BGP Anycast DNS Nodes (RFC 5737 VIP: 198.51.100.53/32)
+    # ------------------------------------------------------------------
+    anycast-dns1:
+      kind: linux
+      image: quay.io/frrouting/frr:10.7.1
+      mgmt-ipv4: 172.31.253.20
+      binds:
+        - ./configs/frr/daemons:/etc/frr/daemons:ro
+        - ./configs/frr/vtysh.conf:/etc/frr/vtysh.conf:ro
+        - ./configs/frr/anycast-dns1.conf:/etc/frr/frr.conf:ro
+      exec:
+        - ip addr replace 10.52.11.2/30 dev eth1
+        - ip addr replace 10.52.0.20/32 dev lo
+        - ip addr replace 198.51.100.53/32 dev lo
+        - ip route replace 10.52.0.0/16 via 10.52.11.1
+
+    anycast-dns2:
+      kind: linux
+      image: quay.io/frrouting/frr:10.7.1
+      mgmt-ipv4: 172.31.253.21
+      binds:
+        - ./configs/frr/daemons:/etc/frr/daemons:ro
+        - ./configs/frr/vtysh.conf:/etc/frr/vtysh.conf:ro
+        - ./configs/frr/anycast-dns2.conf:/etc/frr/frr.conf:ro
+      exec:
+        - ip addr replace 10.52.12.2/30 dev eth1
+        - ip addr replace 10.52.0.21/32 dev lo
+        - ip addr replace 198.51.100.53/32 dev lo
+        - ip route replace 10.52.0.0/16 via 10.52.12.1
+
+    # ------------------------------------------------------------------
+    # Simulated Rogue / BGP Hijack DNS Node (AS 65999, inactive by default)
+    # Toggle hijack prefix 198.51.100.53/32 via scripts/simulate_hijack.sh
+    # ------------------------------------------------------------------
+    rogue-bgp-dns:
+      kind: linux
+      image: quay.io/frrouting/frr:10.7.1
+      mgmt-ipv4: 172.31.253.30
+      binds:
+        - ./configs/frr/daemons:/etc/frr/daemons:ro
+        - ./configs/frr/vtysh.conf:/etc/frr/vtysh.conf:ro
+        - ./configs/frr/rogue-bgp-dns.conf:/etc/frr/frr.conf:ro
+      exec:
+        - ip addr replace 10.52.13.2/30 dev eth1
+        - ip addr replace 10.52.0.30/32 dev lo
+        - ip route replace 10.52.0.0/16 via 10.52.13.1
+
+    # ------------------------------------------------------------------
+    # Telemetry Collector / Zeek-ready Sink
+    # ------------------------------------------------------------------
+    telemetry-sink:
+      kind: linux
+      image: debian:bookworm-slim
+      mgmt-ipv4: 172.31.253.40
+      cmd: sleep infinity
+      exec:
+        - ip addr replace 10.52.22.2/30 dev eth1
+        - ip route replace 10.52.0.0/16 via 10.52.22.1
+        - ip route replace 198.51.100.0/24 via 10.52.22.1
+
+    # ------------------------------------------------------------------
+    # WhiteDNS Probe / Verification Runner
+    # ------------------------------------------------------------------
+    wd-probe:
+      kind: linux
+      image: debian:bookworm-slim
+      mgmt-ipv4: 172.31.253.50
+      cmd: sleep infinity
+      exec:
+        - ip addr replace 10.52.21.2/30 dev eth1
+        - ip route replace 10.52.0.0/16 via 10.52.21.1
+        - ip route replace 198.51.100.0/24 via 10.52.21.1
+        - ip route replace 192.0.2.0/24 via 10.52.21.1
+
+  links:
+    - endpoints: ["spine1:e1-1", "leaf1:e1-1"]
+    - endpoints: ["spine1:e1-2", "leaf2:e1-1"]
+    - endpoints: ["leaf1:e1-2", "anycast-dns1:eth1"]
+    - endpoints: ["leaf2:e1-2", "anycast-dns2:eth1"]
+    - endpoints: ["leaf2:e1-3", "rogue-bgp-dns:eth1"]
+    - endpoints: ["leaf1:e1-3", "wd-probe:eth1"]
+    - endpoints: ["leaf1:e1-4", "telemetry-sink:eth1"]

@@ -1,0 +1,43 @@
+{
+  "type": "bundle",
+  "id": "bundle--11111111-2222-4333-8444-555555555555",
+  "objects": [
+    {
+      "type": "indicator",
+      "spec_version": "2.1",
+      "id": "indicator--aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+      "created": "2026-12-30T16:00:00.000Z",
+      "modified": "2026-12-30T16:00:00.000Z",
+      "name": "Confirmed C2 domain indicator",
+      "pattern_type": "stix",
+      "pattern": "[domain-name:value = 'beacon.whitedns.lab']",
+      "valid_from": "2026-12-30T16:00:00Z",
+      "x_whitedns_confirmed": true,
+      "x_whitedns_ttl_sec": 1200
+    },
+    {
+      "type": "indicator",
+      "spec_version": "2.1",
+      "id": "indicator--12345678-1234-4123-8123-1234567890ab",
+      "created": "2026-12-30T16:00:00.000Z",
+      "modified": "2026-12-30T16:00:00.000Z",
+      "name": "Confirmed C2 IPv4 indicator",
+      "pattern_type": "stix",
+      "pattern": "[ipv4-addr:value = '203.0.113.144']",
+      "valid_from": "2026-12-30T16:00:00Z",
+      "x_whitedns_confirmed": true,
+      "x_whitedns_ttl_sec": 900
+    },
+    {
+      "type": "indicator",
+      "spec_version": "2.1",
+      "id": "indicator--99999999-8888-4777-8666-555555555555",
+      "created": "2026-12-30T16:00:00.000Z",
+      "modified": "2026-12-30T16:00:00.000Z",
+      "name": "Unconfirmed community feed indicator",
+      "pattern_type": "stix",
+      "pattern": "[domain-name:value = 'unverified.whitedns.lab']",
+      "valid_from": "2026-12-30T16:00:00Z"
+    }
+  ]
+}

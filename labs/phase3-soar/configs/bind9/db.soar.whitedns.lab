@@ -1,0 +1,17 @@
+$TTL 300
+@   IN  SOA ns1.whitedns.lab. hostmaster.whitedns.lab. (
+            2026123001 ; serial
+            3600       ; refresh
+            900        ; retry
+            604800     ; expire
+            300 )      ; minimum
+
+@           IN  NS  ns1.whitedns.lab.
+@           IN  A   198.51.100.10
+ns1         IN  A   198.51.100.2
+dns         IN  A   198.51.100.53
+evil-c2     IN  A   203.0.113.99
+maybe       IN  A   203.0.113.50
+flaky       IN  A   203.0.113.77
+maint       IN  A   203.0.113.88
+safe        IN  A   192.0.2.10

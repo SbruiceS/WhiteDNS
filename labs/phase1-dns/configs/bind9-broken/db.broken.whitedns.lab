@@ -1,0 +1,14 @@
+$TTL 300
+@   IN  SOA ns1.broken.whitedns.lab. hostmaster.broken.whitedns.lab. (
+            2026123001 ; serial
+            3600       ; refresh
+            900        ; retry
+            604800     ; expire
+            300 )      ; minimum
+
+@       IN  NS  ns1.broken.whitedns.lab.
+@       IN  A   198.51.100.11
+@       IN  TXT "v=spf1 -all"
+ns1     IN  A   198.51.100.3
+www     IN  CNAME broken.whitedns.lab.
+_dnssec-scenario IN TXT "expired-rrsig-ds-mismatch-fixture"

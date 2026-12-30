@@ -1,0 +1,8 @@
+# Keep locally generated DNSSEC keys/signed zones and pcap captures untracked.
+generated/
+captures/
+__pycache__/
+*.pcap
+*.pcapng
+*.key
+*.private

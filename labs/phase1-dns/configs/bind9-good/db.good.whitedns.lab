@@ -1,0 +1,18 @@
+$TTL 300
+@   IN  SOA ns1.good.whitedns.lab. hostmaster.good.whitedns.lab. (
+            2026123001 ; serial
+            3600       ; refresh
+            900        ; retry
+            604800     ; expire
+            300 )      ; minimum
+
+@       IN  NS  ns1.good.whitedns.lab.
+@       IN  A   198.51.100.10
+@       IN  MX  10 mail.good.whitedns.lab.
+@       IN  TXT "v=spf1 -all"
+ns1     IN  A   198.51.100.2
+www     IN  CNAME good.whitedns.lab.
+mail    IN  A   198.51.100.25
+api     IN  A   198.51.100.30
+nxprobe IN  TXT "whitedns-p1-good-zone"
+_dmarc  IN  TXT "v=DMARC1; p=reject; rua=mailto:dmarc@good.whitedns.lab"

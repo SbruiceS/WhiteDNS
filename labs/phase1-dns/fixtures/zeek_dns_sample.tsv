@@ -1,0 +1,15 @@
+#separator \x09
+#set_separator	,
+#empty_field	(empty)
+#unset_field	-
+#path	dns
+#open	2026-12-30-16-40-00
+#fields	ts	uid	id.orig_h	id.orig_p	id.resp_h	id.resp_p	proto	trans_id	query	qclass	qclass_name	qtype	qtype_name	rcode	rcode_name	AA	TC	RD	RA	answers	TTLs
+#types	time	string	addr	port	addr	port	enum	count	string	count	string	count	string	count	string	bool	bool	bool	bool	vector[string]	vector[interval]
+1767112800.100000	Ctsv00000000000001	192.0.2.10	55001	198.51.100.53	53	udp	31001	good.whitedns.lab	1	C_INTERNET	1	A	0	NOERROR	T	F	T	T	198.51.100.10	300.000000
+1767112801.200000	Ctsv00000000000002	192.0.2.11	55002	198.51.100.53	53	udp	31002	api.good.whitedns.lab	1	C_INTERNET	1	A	0	NOERROR	T	F	T	T	198.51.100.30	300.000000
+1767112802.300000	Ctsv00000000000003	192.0.2.12	55003	198.51.100.53	53	udp	31003	mail.good.whitedns.lab	1	C_INTERNET	15	MX	0	NOERROR	T	F	T	T	mail.good.whitedns.lab	300.000000
+1767112803.400000	Ctsv00000000000004	192.0.2.13	55004	198.51.100.53	53	udp	31004	broken.whitedns.lab	1	C_INTERNET	1	A	2	SERVFAIL	F	F	T	T	-	-
+1767112804.500000	Ctsv00000000000005	192.0.2.14	55005	198.51.100.53	53	tcp	31005	big.whitedns.lab	1	C_INTERNET	16	TXT	0	NOERROR	T	T	T	T	whitedns-p1-oversized	300.000000
+1767112805.600000	Ctsv00000000000006	192.0.2.15	55006	203.0.113.30	53	udp	31006	good.whitedns.lab	1	C_INTERNET	1	A	0	NOERROR	F	F	T	T	203.0.113.66	60.000000
+#close	2026-12-30-16-40-06

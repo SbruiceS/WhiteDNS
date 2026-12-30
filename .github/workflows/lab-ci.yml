@@ -32,61 +32,85 @@ jobs:
       - name: Validate docker-compose.yml schema
         run: docker compose -f docker-compose.yml config --quiet
 
-      - name: Validate Containerlab YAML and isolation invariants
+      - name: Validate all Containerlab topologies and cross-phase isolation
         run: |
           python3 - <<'PY'
           import json, yaml, pathlib
 
           compose = yaml.safe_load(pathlib.Path("docker-compose.yml").read_text())
-          clab = yaml.safe_load(pathlib.Path("labs/whitedns-srlinux.clab.yml").read_text())
+          clabs = [
+              ("base", pathlib.Path("labs/whitedns-srlinux.clab.yml"), "whitedns-dns-range", "wdlab", "whitedns-clab-mgmt", "172.31.250.0/24"),
+              ("phase1", pathlib.Path("labs/phase1-dns/whitedns-dns.clab.yml"), "whitedns-p1-dns", "wdlab1", "whitedns-p1-mgmt", "172.31.252.0/24"),
+              ("phase2", pathlib.Path("labs/phase2-srlinux-fabric/whitedns-fabric.clab.yml"), "whitedns-p2-fabric", "wdlab2", "whitedns-p2-mgmt", "172.31.253.0/24"),
+              ("phase3", pathlib.Path("labs/phase3-soar/whitedns-soar.clab.yml"), "whitedns-p3-soar", "wdlab3", "whitedns-p3-mgmt", "172.31.254.0/24"),
+          ]
 
           assert compose["name"] == "whitedns-lab", f"unexpected compose name: {compose['name']}"
           services = compose["services"]
-          assert "containerlab" in services, "containerlab service missing"
-          assert "srlinux" in services, "srlinux service missing"
+          assert "containerlab" in services and "srlinux" in services
           assert "ghcr.io/srl-labs/clab" in services["containerlab"]["image"]
           assert "ghcr.io/nokia/srlinux" in services["srlinux"]["image"]
 
-          assert clab["name"] == "whitedns-dns-range"
-          assert clab["prefix"] == "wdlab"
-          assert clab["mgmt"]["network"] == "whitedns-clab-mgmt"
-          assert clab["mgmt"]["ipv4-subnet"] == "172.31.250.0/24"
-          assert clab["mgmt"]["external-access"] is False
+          seen_names, seen_prefixes, seen_nets, seen_subnets = set(), set(), set(), set()
+          seen_nets.add(compose["networks"]["whitedns_lab"]["name"])
+          seen_subnets.add(compose["networks"]["whitedns_lab"]["ipam"]["config"][0]["subnet"])
 
-          # Check parsed values (not comments) for zero collision with Nexyora
-          parsed_blob = json.dumps({"compose": compose, "clab": clab})
-          for forbidden in ["172.31.240.", "172.31.241.", "172.31.242.", "clab-nexyora", "nexyora-routing", "nexyora-enterprise"]:
-              assert forbidden not in parsed_blob, f"Collision risk found: {forbidden}"
+          forbidden_tokens = ["172.31.240.", "172.31.241.", "172.31.242.", "clab-nexyora", "nexyora-routing", "nexyora-enterprise"]
+          for label, path, exp_name, exp_prefix, exp_net, exp_subnet in clabs:
+              doc = yaml.safe_load(path.read_text())
+              assert doc["name"] == exp_name and doc["name"] not in seen_names, f"{label} name clash"
+              assert doc["prefix"] == exp_prefix and doc["prefix"] not in seen_prefixes, f"{label} prefix clash"
+              assert doc["mgmt"]["network"] == exp_net and doc["mgmt"]["network"] not in seen_nets, f"{label} net clash"
+              assert doc["mgmt"]["ipv4-subnet"] == exp_subnet and doc["mgmt"]["ipv4-subnet"] not in seen_subnets, f"{label} subnet clash"
+              assert doc["mgmt"]["external-access"] is False, f"{label} external-access must be false"
+              seen_names.add(exp_name); seen_prefixes.add(exp_prefix); seen_nets.add(exp_net); seen_subnets.add(exp_subnet)
+              blob = json.dumps(doc)
+              for bad in forbidden_tokens:
+                  assert bad not in blob, f"{label} collision risk: {bad}"
+              for node, cfg in doc["topology"]["nodes"].items():
+                  for bind in cfg.get("binds", []):
+                      full = path.parent / bind.split(":")[0]
+                      assert full.exists(), f"{label} missing bind for {node}: {full}"
+                  sc = cfg.get("startup-config")
+                  if sc:
+                      full = path.parent / sc
+                      assert full.exists(), f"{label} missing startup-config for {node}: {full}"
 
-          # Confirm referenced bind files exist for both Compose and Containerlab
+          compose_blob = json.dumps(compose)
+          for bad in forbidden_tokens:
+              assert bad not in compose_blob, f"compose collision risk: {bad}"
           for svc, cfg in services.items():
               for vol in cfg.get("volumes", []):
                   src = vol.split(":")[0]
                   if src.startswith("./") and src not in ("./", "./labs/artifacts"):
-                      full = pathlib.Path(src)
-                      assert full.exists(), f"Missing compose bind for {svc}: {full}"
+                      assert pathlib.Path(src).exists(), f"Missing compose bind for {svc}: {src}"
 
-          for node, cfg in clab["topology"]["nodes"].items():
-              for bind in cfg.get("binds", []):
-                  host_path = bind.split(":")[0]
-                  full = pathlib.Path("labs") / host_path
-                  assert full.exists(), f"Missing clab bind for {node}: {full}"
-
-          # Confirm unique container names and no host port overlap with Nexyora (5432,6379,4222,8222,8080)
           forbidden_ports = {"5432", "6379", "4222", "8222", "8080"}
-          seen_names = set()
+          seen_cnames = set()
           for svc, cfg in services.items():
               cname = cfg.get("container_name")
-              assert cname and cname not in seen_names, f"Duplicate/missing container_name: {cname}"
-              seen_names.add(cname)
+              assert cname and cname not in seen_cnames, f"Duplicate/missing container_name: {cname}"
+              seen_cnames.add(cname)
               for p in cfg.get("ports", []):
                   parts = str(p).split(":")
                   host_port = parts[1] if len(parts) == 3 else parts[0]
                   host_port = host_port.split("-")[0].replace("${", "").split(":-")[-1].rstrip("}")
                   assert host_port not in forbidden_ports, f"Host port collision on {svc}: {p}"
 
-          print("OK: docker-compose.yml and labs/whitedns-srlinux.clab.yml passed all checks.")
+          print("OK: Compose + all 3 phases validated with zero collisions.")
           PY
+
+      - name: Validate shell scripts syntax
+        run: |
+          for s in labs/bootstrap.sh labs/phase1-dns/scripts/*.sh labs/phase2-srlinux-fabric/scripts/*.sh; do
+            bash -n "$s"
+          done
+
+      - name: Run Phase 1, 2, and 3 unit tests
+        run: |
+          python3 -m unittest discover -s labs/phase1-dns/tests -v
+          python3 -m unittest discover -s labs/phase2-srlinux-fabric/tests -v
+          python3 -m unittest discover -s labs/phase3-soar/tests -v
 
       - name: Verify GHCR images are publicly pullable (manual dispatch)
         if: github.event_name == 'workflow_dispatch' && inputs.pull_images
