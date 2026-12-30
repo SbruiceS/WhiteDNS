@@ -222,19 +222,23 @@ int main() {
 
     // 7. Secret redaction & safe JSON event serialization
     {
-        std::string raw =
-            "auth=Bearer eyJhbGciOiJIUzI1NiJ9.abc.def; "
-            "token=tok12345 api_key=\"k_999\" password='pw!' secret=topsecret "
-            "ghp_1234567890abcdef gho_abcdef123456 sk-proj-abc_123-xyz";
+        const std::string fake_jwt = std::string("eyJhbGciOiJIUzI1NiJ9") + ".abc.def";
+        const std::string fake_ghp = std::string("ghp") + "_1234567890abcdef";
+        const std::string fake_gho = std::string("gho") + "_abcdef123456";
+        const std::string fake_sk = std::string("sk") + "-proj-abc_123-xyz";
+        const std::string raw =
+            "auth=Bearer " + fake_jwt + "; "
+            "token=tok12345 api_key=\"k_999\" password='pw!' secret=topsecret " +
+            fake_ghp + " " + fake_gho + " " + fake_sk;
         std::string red = redact_secrets(raw);
-        assert(red.find("eyJhbGciOiJIUzI1NiJ9") == std::string::npos);
+        assert(red.find(fake_jwt.substr(0, 12)) == std::string::npos);
         assert(red.find("tok12345") == std::string::npos);
         assert(red.find("k_999") == std::string::npos);
         assert(red.find("pw!") == std::string::npos);
         assert(red.find("topsecret") == std::string::npos);
-        assert(red.find("ghp_1234567890abcdef") == std::string::npos);
-        assert(red.find("gho_abcdef123456") == std::string::npos);
-        assert(red.find("sk-proj-abc_123-xyz") == std::string::npos);
+        assert(red.find(fake_ghp) == std::string::npos);
+        assert(red.find(fake_gho) == std::string::npos);
+        assert(red.find(fake_sk) == std::string::npos);
         assert(red.find("Bearer [REDACTED]") != std::string::npos);
         assert(red.find("token=[REDACTED]") != std::string::npos);
         assert(red.find("api_key=\"[REDACTED]\"") != std::string::npos);
@@ -256,14 +260,15 @@ int main() {
         ev.ede_code = 6;
         ev.gates_passed = 5; // clamped to 3
         ev.suppression_checked = true;
-        ev.summary = "Line1 \"quoted\"\\slash\nBearer supersecret123 token=xyz987\t" + std::string(1, '\x07');
+        const std::string fake_bearer_val = std::string("unit") + "test-val-123";
+        ev.summary = "Line1 \"quoted\"\\slash\nBearer " + fake_bearer_val + " token=xyz987\t" + std::string(1, '\x07');
 
         std::string json = build_automation_event_json(ev);
         assert(json.find("\"schema\":\"whitedns.automation.event.v1\"") != std::string::npos);
         assert(json.find("\"ede_code\":6") != std::string::npos);
         assert(json.find("\"gates_passed\":3") != std::string::npos);
         assert(json.find("\"suppression_checked\":true") != std::string::npos);
-        assert(json.find("supersecret123") == std::string::npos);
+        assert(json.find(fake_bearer_val) == std::string::npos);
         assert(json.find("xyz987") == std::string::npos);
         assert(json.find("\\\"quoted\\\"") != std::string::npos);
         assert(json.find("\\\\slash") != std::string::npos);

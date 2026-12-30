@@ -43,16 +43,17 @@ int main() {
 
     // 1. TAXII 2.1 request builder validation
     {
+        const std::string dummy_tok = std::string("taxii") + "-unit-test-placeholder";
         auto req = build_taxii21_objects_request(
             "https://taxii.example.org/api1/",
             "col-1234",
-            "secret-token-xyz",
+            dummy_tok,
             "2026-01-01T00:00:00Z");
         assert(req.url ==
                "https://taxii.example.org/api1/collections/col-1234/objects/"
                "?added_after=2026-01-01T00%3A00%3A00Z");
         assert(has_header(req.headers, "Accept", "application/taxii+json;version=2.1"));
-        assert(has_header(req.headers, "Authorization", "Bearer secret-token-xyz"));
+        assert(has_header(req.headers, "Authorization", "Bearer " + dummy_tok));
 
         // No token -> no Authorization header
         auto req_no_tok = build_taxii21_objects_request(
