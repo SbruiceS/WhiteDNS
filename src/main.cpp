@@ -38,6 +38,10 @@
 #include "whitedns/core/Store.h"
 #include "whitedns/core/ProtocolEngine.h"
 #include "whitedns/core/SiemExport.h"
+#include "whitedns/core/DnsKnowledgeGraph.h"
+#include "whitedns/core/TunnelingGuard.h"
+#include "whitedns/core/AutomationEngine.h"
+#include "whitedns/core/CryptoHardening.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -97,6 +101,10 @@ enum class Command {
     Report,
     Dga,
     WireCheck,
+    Homograph,
+    PqcDnssec,
+    KgDemo,
+    AutoCheck,
     Assess,
     Summary,
     Traffic,
@@ -314,6 +322,10 @@ Command parse_command(const std::string& command) {
     if (normalized == "report" || normalized == "history") return Command::Report;
     if (normalized == "dga") return Command::Dga;
     if (normalized == "wire-check" || normalized == "protocol") return Command::WireCheck;
+    if (normalized == "homograph" || normalized == "idn") return Command::Homograph;
+    if (normalized == "pqc-dnssec" || normalized == "pqc") return Command::PqcDnssec;
+    if (normalized == "kg-demo" || normalized == "kg") return Command::KgDemo;
+    if (normalized == "auto-check" || normalized == "automation") return Command::AutoCheck;
     if (normalized == "assess" || normalized == "assessment") return Command::Assess;
     if (normalized == "summary" || normalized == "card") return Command::Summary;
     if (normalized == "traffic" || normalized == "dns-traffic" || normalized == "flow" || normalized == "attack-traffic") return Command::Traffic;
@@ -449,6 +461,10 @@ void print_architecture() {
     row("security", "reason", "poison gates", MAGENTA);
     row("report", "fused", "security plus graph", MAGENTA);
     row("dga", "lexical", "entropy gate", MAGENTA);
+    row("homograph", "idn", "punycode, confusable, minhash", MAGENTA);
+    row("pqc-dnssec", "fips204/205", "MTU, amp, KeyTrap guard", RED);
+    row("kg-demo", "graph-kg", "PageRank, LBP, Louvain, STIX", CYAN);
+    row("auto-check", "automation", "drift, backoff, redact", GREEN);
     row("doctor", "self", "no network", YELLOW);
     std::cout << "\n" << style("  confirmation", BOLD)
               << "  poison only if DNSSEC contradiction, disjoint resolvers, and AA disagree\n";
@@ -1220,7 +1236,9 @@ int main(int argc, char* argv[]) {
                   opt.command == Command::Graph ||
                   opt.command == Command::Security || opt.command == Command::Doctor ||
                   opt.command == Command::Report || opt.command == Command::Dga ||
-                  opt.command == Command::WireCheck || opt.command == Command::Assess ||
+                  opt.command == Command::WireCheck || opt.command == Command::Homograph ||
+                  opt.command == Command::PqcDnssec || opt.command == Command::KgDemo ||
+                  opt.command == Command::AutoCheck || opt.command == Command::Assess ||
                   opt.command == Command::Summary || opt.command == Command::Traffic ||
                   opt.command == Command::TrafficProto || opt.command == Command::TrafficRoute ||
                   opt.command == Command::TrafficFlow || opt.command == Command::TrafficFault ||
@@ -1242,6 +1260,86 @@ int main(int argc, char* argv[]) {
         }
         if (opt.command == Command::WireCheck) {
             return core::run_protocol_selftest(std::cout);
+        }
+        if (opt.command == Command::Homograph) {
+            if (opt.domain.empty()) {
+                std::cerr << "Usage: whitedns homograph <candidate> [target_brand]\n";
+                return 1;
+            }
+            auto hr = core::analyze_homograph(opt.domain, opt.arg2);
+            double zkl = core::zipf_kl_divergence(opt.domain);
+            std::cout << "WhiteDNS homograph  candidate=" << hr.candidate;
+            if (!hr.target_brand.empty()) std::cout << " brand=" << hr.target_brand;
+            std::cout << "\n  stage=" << hr.stage
+                      << " suspicious=" << (hr.suspicious ? "yes" : "no")
+                      << " punycode=" << (hr.has_punycode ? "yes" : "no")
+                      << " mixed_script=" << (hr.mixed_script ? "yes" : "no")
+                      << " cyrillic_greek=" << (hr.has_cyrillic_or_greek ? "yes" : "no")
+                      << " ascii_confusable=" << (hr.ascii_confusable ? "yes" : "no")
+                      << " edit_dist=" << hr.edit_distance
+                      << " minhash_sim=" << hr.minhash_sim
+                      << " zipf_kl=" << zkl
+                      << " risk=" << hr.risk_score << "\n";
+            for (const auto& rs : hr.reasons) std::cout << "  - " << rs << "\n";
+            return 0;
+        }
+        if (opt.command == Command::PqcDnssec) {
+            std::cout << "WhiteDNS PQC DNSSEC Transition & MTU Estimator (FIPS 204/205, Falcon)\n";
+            const core::DnssecAlgProfile profiles[] = {
+                core::DnssecAlgProfile::Rsa2048,
+                core::DnssecAlgProfile::EcdsaP256,
+                core::DnssecAlgProfile::Ed25519,
+                core::DnssecAlgProfile::MlDsa44,
+                core::DnssecAlgProfile::MlDsa65,
+                core::DnssecAlgProfile::MlDsa87,
+                core::DnssecAlgProfile::Falcon512,
+                core::DnssecAlgProfile::Falcon1024,
+                core::DnssecAlgProfile::SlhDsa128s,
+                core::DnssecAlgProfile::SlhDsa128f,
+            };
+            for (auto p : profiles) {
+                auto est = core::assess_pqc_dnssec(p);
+                std::cout << "  " << est.algorithm
+                          << " pk=" << est.pubkey_bytes
+                          << " sig=" << est.signature_bytes
+                          << " est_udp=" << est.est_udp_response_bytes << "B"
+                          << " amp=" << est.amplification_factor << "x"
+                          << " gt1232=" << (est.exceeds_1232_ipv6 ? "yes" : "no")
+                          << " tcp=" << (est.requires_tcp_fallback ? "yes" : "no")
+                          << " pqc=" << (est.is_post_quantum ? "yes" : "no") << "\n";
+            }
+            return 0;
+        }
+        if (opt.command == Command::KgDemo) {
+            std::string root = opt.domain.empty() ? "example.com" : opt.domain;
+            core::DnsKnowledgeGraph kg;
+            int64_t now = 1767090000;
+            uint32_t d = kg.upsert_node(core::KgNodeType::Domain, root, 0.1, now, false);
+            uint32_t ip1 = kg.upsert_node(core::KgNodeType::IPv4, "203.0.113.10", 0.0, now, false);
+            uint32_t ns1 = kg.upsert_node(core::KgNodeType::Nameserver, "ns1." + root, 0.0, now, false);
+            uint32_t res = kg.upsert_node(core::KgNodeType::Resolver, "1.1.1.1", 0.0, now, true);
+            uint32_t sn = kg.upsert_node(core::KgNodeType::Subnet24, "203.0.113.0/24", 0.0, now, false);
+            kg.add_edge(d, ip1, core::KgEdgeType::ResolvesTo, 1.0, 1.0, now, "kg-demo");
+            kg.add_edge(d, ns1, core::KgEdgeType::DelegatesTo, 1.0, 1.0, now, "kg-demo");
+            kg.add_edge(d, res, core::KgEdgeType::ObservedBy, 1.0, 1.0, now, "kg-demo");
+            kg.add_edge(ip1, sn, core::KgEdgeType::InSubnet, 1.0, 1.0, now, "kg-demo");
+            std::cout << kg.to_summary_json(now) << "\n";
+            return 0;
+        }
+        if (opt.command == Command::AutoCheck) {
+            std::string target = opt.domain.empty() ? "example.com" : opt.domain;
+            auto nd = core::classify_probe_outcome(core::ProbeOutcome::Timeout, true);
+            core::AutomationEvent ev;
+            ev.target = target;
+            ev.rule_id = "WDNS-AUTO-001";
+            ev.stage = nd.stage;
+            ev.telemetry_mode = "active_single";
+            ev.posture = "ok";
+            ev.fault_score = 0;
+            ev.gates_passed = 0;
+            ev.summary = core::redact_secrets("Probe timeout check for " + target + " (dismissable=" + (nd.dismissable_as_clean ? "true" : "false") + ")");
+            std::cout << core::build_automation_event_json(ev) << "\n";
+            return 0;
         }
         if (opt.command == Command::Assess) {
             if (opt.domain.empty()) {

@@ -55,6 +55,10 @@ add_executable(whitedns
   src/core/Store.cpp
   src/core/AgCode.cpp
   src/core/SiemExport.cpp
+  src/core/DnsKnowledgeGraph.cpp
+  src/core/TunnelingGuard.cpp
+  src/core/AutomationEngine.cpp
+  src/core/CryptoHardening.cpp
 )
 
 target_include_directories(whitedns PRIVATE include)
@@ -123,6 +127,38 @@ if(NOT JSONCPP_FOUND)
   message(FATAL_ERROR "jsoncpp not found. Install libjsoncpp-dev, jsoncpp-devel, or vcpkg jsoncpp.")
 endif()
 
+add_library(whitedns_core STATIC
+  src/core/Wire.cpp
+  src/core/Transport.cpp
+  src/core/ResolverEngine.cpp
+  src/core/DohClient.cpp
+  src/core/Odoh.cpp
+  src/core/OdohFilter.cpp
+  src/core/OdohPolicy.cpp
+  src/core/OdohLeakModels.cpp
+  src/core/DnsMath.cpp
+  src/core/GraphIntel.cpp
+  src/core/Topology.cpp
+  src/core/AgCode.cpp
+  src/core/SiemExport.cpp
+  src/core/DnsKnowledgeGraph.cpp
+  src/core/TunnelingGuard.cpp
+  src/core/AutomationEngine.cpp
+  src/core/CryptoHardening.cpp
+  src/DnsClient.cpp
+)
+target_include_directories(whitedns_core PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include>
+)
+if(OpenSSL_FOUND)
+  target_link_libraries(whitedns_core PUBLIC OpenSSL::SSL OpenSSL::Crypto)
+  target_compile_definitions(whitedns_core PUBLIC WHITEDNS_HAVE_OPENSSL)
+endif()
+if(WIN32)
+  target_link_libraries(whitedns_core PUBLIC ws2_32)
+endif()
+
 add_executable(whitedns_test_wire tests/test_wire.cpp src/core/Wire.cpp src/DnsClient.cpp)
 target_include_directories(whitedns_test_wire PRIVATE include)
 
@@ -159,13 +195,30 @@ if(OpenSSL_FOUND)
   target_compile_definitions(whitedns_test_odoh PRIVATE WHITEDNS_HAVE_OPENSSL)
 endif()
 
+add_executable(whitedns_test_knowledge_graph tests/test_knowledge_graph.cpp)
+target_link_libraries(whitedns_test_knowledge_graph PRIVATE whitedns_core)
+
+add_executable(whitedns_test_tunneling_guard tests/test_tunneling_guard.cpp)
+target_link_libraries(whitedns_test_tunneling_guard PRIVATE whitedns_core)
+
+add_executable(whitedns_test_automation_engine tests/test_automation_engine.cpp)
+target_link_libraries(whitedns_test_automation_engine PRIVATE whitedns_core)
+
+add_executable(whitedns_test_crypto_hardening tests/test_crypto_hardening.cpp)
+target_link_libraries(whitedns_test_crypto_hardening PRIVATE whitedns_core)
+
 if(WIN32)
   target_link_libraries(whitedns PRIVATE ws2_32 winhttp)
   target_link_libraries(whitedns_test_wire PRIVATE ws2_32)
   target_link_libraries(whitedns_test_odoh PRIVATE ws2_32)
 endif()
 
-install(TARGETS whitedns RUNTIME DESTINATION bin)
+install(TARGETS whitedns whitedns_core
+  RUNTIME DESTINATION bin
+  ARCHIVE DESTINATION lib
+  LIBRARY DESTINATION lib
+)
+install(DIRECTORY include/whitedns DESTINATION include)
 
 include(CTest)
 if(BUILD_TESTING)
@@ -175,6 +228,10 @@ if(BUILD_TESTING)
   add_test(NAME whitedns_dns_math COMMAND whitedns_test_dns_math)
   add_test(NAME whitedns_research COMMAND whitedns_test_research)
   add_test(NAME whitedns_odoh COMMAND whitedns_test_odoh)
+  add_test(NAME whitedns_knowledge_graph COMMAND whitedns_test_knowledge_graph)
+  add_test(NAME whitedns_tunneling_guard COMMAND whitedns_test_tunneling_guard)
+  add_test(NAME whitedns_automation_engine COMMAND whitedns_test_automation_engine)
+  add_test(NAME whitedns_crypto_hardening COMMAND whitedns_test_crypto_hardening)
 
   if(WHITEDNS_ENABLE_NETWORK_TESTS)
     foreach(domain IN ITEMS google.com facebook.com microsoft.com)
