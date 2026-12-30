@@ -1,0 +1,71 @@
+{
+  "description": "Sample Nokia SR Linux cpm-filter IPv4 5-tuple rules for WhiteDNS policy-check (RFC 5737 only)",
+  "rules": [
+    {
+      "id": 10,
+      "src_cidr": "198.51.100.0/24",
+      "dst_cidr": "198.51.100.0/24",
+      "proto": "tcp",
+      "src_port_lo": 0,
+      "src_port_hi": 65535,
+      "dst_port_lo": 179,
+      "dst_port_hi": 179,
+      "action": "accept"
+    },
+    {
+      "id": 20,
+      "src_cidr": "0.0.0.0/0",
+      "dst_cidr": "198.51.100.0/24",
+      "proto": "udp",
+      "src_port_lo": 0,
+      "src_port_hi": 65535,
+      "dst_port_lo": 53,
+      "dst_port_hi": 53,
+      "action": "accept"
+    },
+    {
+      "id": 30,
+      "src_cidr": "203.0.113.0/24",
+      "dst_cidr": "198.51.100.10/32",
+      "proto": "udp",
+      "src_port_lo": 0,
+      "src_port_hi": 65535,
+      "dst_port_lo": 53,
+      "dst_port_hi": 53,
+      "action": "drop"
+    },
+    {
+      "id": 40,
+      "src_cidr": "192.0.2.0/25",
+      "dst_cidr": "198.51.100.0/24",
+      "proto": "tcp",
+      "src_port_lo": 0,
+      "src_port_hi": 65535,
+      "dst_port_lo": 57400,
+      "dst_port_hi": 57400,
+      "action": "accept"
+    },
+    {
+      "id": 50,
+      "src_cidr": "192.0.2.128/25",
+      "dst_cidr": "198.51.100.0/24",
+      "proto": "tcp",
+      "src_port_lo": 0,
+      "src_port_hi": 65535,
+      "dst_port_lo": 57400,
+      "dst_port_hi": 57400,
+      "action": "accept"
+    },
+    {
+      "id": 60,
+      "src_cidr": "192.0.2.0/24",
+      "dst_cidr": "198.51.100.10/32",
+      "proto": "tcp",
+      "src_port_lo": 0,
+      "src_port_hi": 65535,
+      "dst_port_lo": 57400,
+      "dst_port_hi": 57400,
+      "action": "drop"
+    }
+  ]
+}

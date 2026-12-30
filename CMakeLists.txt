@@ -78,6 +78,7 @@ add_executable(whitedns
   src/core/BanditProbe.cpp
   src/core/BayesDefense.cpp
   src/core/TemporalTda.cpp
+  src/core/LabBridge.cpp
 )
 
 target_include_directories(whitedns PRIVATE include)
@@ -183,6 +184,7 @@ add_library(whitedns_core STATIC
   src/core/BanditProbe.cpp
   src/core/BayesDefense.cpp
   src/core/TemporalTda.cpp
+  src/core/LabBridge.cpp
   src/DnsClient.cpp
 )
 target_include_directories(whitedns_core PUBLIC

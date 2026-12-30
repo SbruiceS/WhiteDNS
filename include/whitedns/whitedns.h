@@ -19,6 +19,7 @@
 #include "whitedns/core/FabricMath.h"
 #include "whitedns/core/FaultReport.h"
 #include "whitedns/core/GraphIntel.h"
+#include "whitedns/core/LabBridge.h"
 #include "whitedns/core/LiveRuntime.h"
 #include "whitedns/core/NetCalculus.h"
 #include "whitedns/core/OdohLeakModels.h"

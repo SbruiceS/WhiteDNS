@@ -6,7 +6,10 @@ use crate::canvas::{show_graph_canvas, CanvasState};
 use crate::export;
 use crate::layout::{LayoutMode, LayoutState};
 use crate::model::GraphDocument;
-use crate::runner::{detect_whitedns_binary, is_valid_domain, CliRunner, RunnerEvent};
+use crate::runner::{
+    command_exists, detect_repo_root, detect_whitedns_binary, is_valid_domain, CliRunner,
+    RunnerEvent,
+};
 use crate::theme::{ColorBy, Palette};
 use eframe::egui::{self, Align, Color32, Key, Layout, RichText, Rounding, Stroke, Vec2};
 use std::collections::BTreeSet;
@@ -27,6 +30,7 @@ enum RightTab {
     Inspector,
     Analytics,
     Path,
+    Lab,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -866,6 +870,7 @@ impl WhiteDnsGuiApp {
                     ui.selectable_value(&mut self.right_tab, RightTab::Inspector, "Inspector");
                     ui.selectable_value(&mut self.right_tab, RightTab::Analytics, "Analytics");
                     ui.selectable_value(&mut self.right_tab, RightTab::Path, "Path");
+                    ui.selectable_value(&mut self.right_tab, RightTab::Lab, "Lab");
                 });
                 ui.separator();
 
@@ -873,6 +878,7 @@ impl WhiteDnsGuiApp {
                     RightTab::Inspector => self.draw_inspector_tab(ui, palette),
                     RightTab::Analytics => self.draw_analytics_tab(ui, palette),
                     RightTab::Path => self.draw_path_tab(ui, palette),
+                    RightTab::Lab => self.draw_lab_tab(ui, palette),
                 });
             });
     }
@@ -1135,9 +1141,21 @@ impl WhiteDnsGuiApp {
             "poison",
             "dnssec-path",
             "deep",
+            "oracle-check",
+            "fabric-check",
+            "route-check",
+            "audit",
+            "security",
+            "scale",
+            "traffic",
             "dga",
+            "homograph",
+            "pqc-dnssec",
+            "tda-demo",
+            "auto-check",
             "drift-check",
             "faults",
+            "controls",
             "trace",
             "report",
         ];
@@ -1154,6 +1172,154 @@ impl WhiteDnsGuiApp {
                 }
             });
         });
+    }
+
+    fn draw_lab_tab(&mut self, ui: &mut egui::Ui, palette: &Palette) {
+        let has_clab = command_exists("containerlab");
+        let has_docker = command_exists("docker");
+        let repo_root = detect_repo_root();
+
+        ui.label(RichText::new("Containerlab & SR Linux").strong().size(12.0));
+        egui::Grid::new("lab_env_grid").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
+            ui.label(RichText::new("whitedns CLI").size(11.0).color(palette.muted));
+            let bin_txt = self
+                .binary_path
+                .as_ref()
+                .map(|_| "ready")
+                .unwrap_or("missing");
+            ui.label(RichText::new(bin_txt).monospace().size(11.0));
+            ui.end_row();
+            ui.label(RichText::new("containerlab").size(11.0).color(palette.muted));
+            ui.label(
+                RichText::new(if has_clab { "installed" } else { "not found" })
+                    .monospace()
+                    .size(11.0),
+            );
+            ui.end_row();
+            ui.label(RichText::new("docker").size(11.0).color(palette.muted));
+            ui.label(
+                RichText::new(if has_docker { "installed" } else { "not found" })
+                    .monospace()
+                    .size(11.0),
+            );
+            ui.end_row();
+            ui.label(RichText::new("SR Linux image").size(11.0).color(palette.muted));
+            ui.label(RichText::new("srlinux:25.3.3").monospace().size(11.0));
+            ui.end_row();
+            ui.label(RichText::new("Isolated range").size(11.0).color(palette.muted));
+            ui.label(RichText::new("172.31.250-254/24").monospace().size(11.0));
+            ui.end_row();
+        });
+
+        ui.add_space(6.0);
+        ui.separator();
+        ui.label(RichText::new("Integrated Checks").strong().size(12.0));
+        ui.add_enabled_ui(!self.runner.busy, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                let target = self.domain_input.trim().to_string();
+                if ui.small_button("Oracle Check").clicked() {
+                    match self.runner.spawn_domain_command("oracle-check", target.clone()) {
+                        Ok(()) => self.set_status(format!("Running oracle-check on {target}..."), false),
+                        Err(e) => self.set_status(e, true),
+                    }
+                }
+                if ui.small_button("Fabric Check").clicked() {
+                    match self.runner.spawn_lab_action("clab_graph_hint") {
+                        Ok(()) => self.set_status("Running 15-module fabric-check...", false),
+                        Err(e) => self.set_status(e, true),
+                    }
+                }
+                if ui.small_button("Route Check").clicked() {
+                    match self.runner.spawn_domain_command("route-check", String::new()) {
+                        Ok(()) => self.set_status("Running RouteGuard BGP checks...", false),
+                        Err(e) => self.set_status(e, true),
+                    }
+                }
+                if ui.small_button("Policy Verify").clicked() {
+                    match self.runner.spawn_lab_action("policy_check") {
+                        Ok(()) => self.set_status("Verifying SR Linux cpm-filter ACL...", false),
+                        Err(e) => self.set_status(e, true),
+                    }
+                }
+                if ui.small_button("Policer Calc").clicked() {
+                    match self.runner.spawn_lab_action("policer_calc") {
+                        Ok(()) => self.set_status("Sizing M/M/1/K policer...", false),
+                        Err(e) => self.set_status(e, true),
+                    }
+                }
+                if ui.small_button("DNS Oracle Fixt.").clicked() {
+                    match self.runner.spawn_lab_action("oracle_fixture") {
+                        Ok(()) => self.set_status("Checking paired DNSSEC fixture...", false),
+                        Err(e) => self.set_status(e, true),
+                    }
+                }
+                if ui.small_button("SOAR Dry-Run").clicked() {
+                    match self.runner.spawn_lab_action("soar_dry_run") {
+                        Ok(()) => self.set_status("Running SOAR responder dry-run...", false),
+                        Err(e) => self.set_status(e, true),
+                    }
+                }
+                if ui.small_button("Clab Inspect").clicked() {
+                    match self.runner.spawn_lab_action("clab_inspect") {
+                        Ok(()) => self.set_status("Inspecting running Containerlab labs...", false),
+                        Err(e) => self.set_status(e, true),
+                    }
+                }
+            });
+        });
+
+        ui.add_space(6.0);
+        ui.separator();
+        ui.label(RichText::new("Topologies (Zero Nexyora Overlap)").strong().size(12.0));
+        for (name, path, net) in [
+            ("Base Compose", "docker-compose.yml", "172.31.251.0/24"),
+            ("Base Clab", "labs/lab.clab.yml", "172.31.250.0/24"),
+            ("DNS Attack", "labs/dns/dns.clab.yml", "172.31.252.0/24"),
+            ("SR Linux Fabric", "labs/fabric/fabric.clab.yml", "172.31.253.0/24"),
+            ("SOAR Loop", "labs/soar/soar.clab.yml", "172.31.254.0/24"),
+        ] {
+            ui.label(RichText::new(format!("{name}: {path}")).monospace().size(10.5));
+            ui.label(RichText::new(format!("  subnet {net}")).monospace().size(10.0).color(palette.muted));
+        }
+
+        ui.add_space(6.0);
+        ui.separator();
+        ui.label(RichText::new("Research & Math Modules").strong().size(12.0));
+        ui.label(
+            RichText::new("docs/labs/ : 104 arXiv papers (emulation, telemetry, control)")
+                .size(10.5)
+                .color(palette.muted),
+        );
+        ui.label(
+            RichText::new("docs/research/ : 111 arXiv papers (KG, DNSSEC, DGA, ops)")
+                .size(10.5)
+                .color(palette.muted),
+        );
+        ui.add_space(3.0);
+        for mod_line in [
+            "TwinChecks · RouteGuard · DnsOracle · ChaosGate",
+            "SketchPack · ChangeDetect · TransportMetrics",
+            "NetCalculus · SpectralGraph · FabricMath",
+            "StabilityCtrl · PolicyVerify · BanditProbe",
+            "BayesDefense · TemporalTda · LabBridge",
+        ] {
+            ui.label(RichText::new(mod_line).monospace().size(10.0));
+        }
+        if let Some(root) = repo_root {
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(format!("Repo: {}", root.display()))
+                    .monospace()
+                    .size(10.0)
+                    .color(palette.muted),
+            );
+        }
+        ui.add_space(4.0);
+        if ui.small_button("Copy full lab run command").clicked() {
+            let cmd = format!("./labs/fabric/scripts/run-all.sh {}", self.domain_input.trim());
+            ui.output_mut(|o| o.copied_text = cmd.clone());
+            self.set_status(format!("Copied: {cmd}"), false);
+        }
     }
 
     fn draw_path_tab(&mut self, ui: &mut egui::Ui, palette: &Palette) {

@@ -46,6 +46,7 @@
 #include "whitedns/core/PassiveIngest.h"
 #include "whitedns/core/ThreatIntelSync.h"
 #include "whitedns/core/AdvancedGraphTda.h"
+#include "whitedns/core/LabBridge.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -115,6 +116,11 @@ enum class Command {
     PassiveIngestCmd,
     IntelLoad,
     TdaDemo,
+    FabricCheck,
+    RouteCheck,
+    OracleCheck,
+    PolicyCheck,
+    TwinCheck,
     Assess,
     Summary,
     Traffic,
@@ -346,6 +352,11 @@ Command parse_command(const std::string& command) {
     if (normalized == "passive-ingest" || normalized == "ingest") return Command::PassiveIngestCmd;
     if (normalized == "intel-load" || normalized == "stix-load") return Command::IntelLoad;
     if (normalized == "tda-demo" || normalized == "tda") return Command::TdaDemo;
+    if (normalized == "fabric-check" || normalized == "fabric") return Command::FabricCheck;
+    if (normalized == "route-check" || normalized == "route-guard") return Command::RouteCheck;
+    if (normalized == "oracle-check" || normalized == "oracle") return Command::OracleCheck;
+    if (normalized == "policy-check" || normalized == "acl-check") return Command::PolicyCheck;
+    if (normalized == "twin-check" || normalized == "twin") return Command::TwinCheck;
     if (normalized == "assess" || normalized == "assessment") return Command::Assess;
     if (normalized == "summary" || normalized == "card") return Command::Summary;
     if (normalized == "traffic" || normalized == "dns-traffic" || normalized == "flow" || normalized == "attack-traffic") return Command::Traffic;
@@ -491,6 +502,11 @@ void print_architecture() {
     row("passive-ingest", "passive", "Zeek TSV/JSON + Suricata EVE", MAGENTA);
     row("intel-load", "cti", "STIX 2.1 / MISP parse & correlate", CYAN);
     row("tda-demo", "graph-tda", "DF Louvain, D-SCORE, H0 Betti", CYAN);
+    row("fabric-check", "srlinux", "15-module telemetry/control check", CYAN);
+    row("route-check", "bgp-sec", "ROV, MOAS, ASPA, Peerlock", CYAN);
+    row("oracle-check", "oracle", "live k-vantage diff + EDNS0", MAGENTA);
+    row("policy-check", "acl-verify", "5-tuple SR Linux shadowing", RED);
+    row("twin-check", "clab-twin", "KS, W1, bias, backend advisor", GREEN);
     row("doctor", "self", "no network", YELLOW);
     std::cout << "\n" << style("  confirmation", BOLD)
               << "  poison only if DNSSEC contradiction, disjoint resolvers, and AA disagree\n";
@@ -1295,7 +1311,10 @@ int main(int argc, char* argv[]) {
                   opt.command == Command::AutoCheck || opt.command == Command::TunnelScan ||
                   opt.command == Command::KgLive || opt.command == Command::DriftCheck ||
                   opt.command == Command::PassiveIngestCmd || opt.command == Command::IntelLoad ||
-                  opt.command == Command::TdaDemo || opt.command == Command::Assess ||
+                  opt.command == Command::TdaDemo || opt.command == Command::FabricCheck ||
+                  opt.command == Command::RouteCheck || opt.command == Command::OracleCheck ||
+                  opt.command == Command::PolicyCheck || opt.command == Command::TwinCheck ||
+                  opt.command == Command::Assess ||
                   opt.command == Command::Summary || opt.command == Command::Traffic ||
                   opt.command == Command::TrafficProto || opt.command == Command::TrafficRoute ||
                   opt.command == Command::TrafficFlow || opt.command == Command::TrafficFault ||
@@ -1541,6 +1560,46 @@ int main(int argc, char* argv[]) {
                       << " beta0=" << tda.beta0_final << " beta1_lb=" << tda.beta1_flag_lower_bound
                       << " entropy=" << tda.persistence_entropy << "\n";
             return 0;
+        }
+        if (opt.command == Command::FabricCheck) {
+            std::cout << core::run_fabric_check(opt.format == "json");
+            return 0;
+        }
+        if (opt.command == Command::RouteCheck) {
+            uint32_t origin = 0;
+            if (!opt.arg2.empty()) {
+                try { origin = static_cast<uint32_t>(std::stoul(opt.arg2)); } catch (...) {}
+            }
+            std::cout << core::run_route_check(opt.domain, origin, opt.format == "json");
+            return 0;
+        }
+        if (opt.command == Command::OracleCheck) {
+            if (opt.domain.empty()) {
+                std::cerr << "Usage: whitedns oracle-check <domain> [-S r1,r2,r3] [--format json]\n";
+                return 1;
+            }
+            auto rs = servers_to_use(opt);
+            std::cout << core::run_oracle_check(opt.domain, rs, opt.format == "json");
+            return 0;
+        }
+        if (opt.command == Command::PolicyCheck) {
+            if (opt.domain.empty()) {
+                std::cerr << "Usage: whitedns policy-check <rules.json> [--format json]\n";
+                return 1;
+            }
+            bool ok = false;
+            size_t count = 0;
+            std::cout << core::run_policy_check(opt.domain, opt.format == "json", &ok, &count);
+            return ok ? 0 : 1;
+        }
+        if (opt.command == Command::TwinCheck) {
+            if (opt.domain.empty() || opt.arg2.empty()) {
+                std::cerr << "Usage: whitedns twin-check <live.json> <lab.json> [--format json]\n";
+                return 1;
+            }
+            bool ok = false;
+            std::cout << core::run_twin_check(opt.domain, opt.arg2, opt.format == "json", &ok);
+            return ok ? 0 : 1;
         }
         if (opt.command == Command::Assess) {
             if (opt.domain.empty()) {

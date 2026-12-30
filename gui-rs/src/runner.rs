@@ -20,7 +20,68 @@ pub const ALLOWED_SUBCOMMANDS: &[&str] = &[
     "faults",
     "trace",
     "report",
+    "oracle-check",
+    "fabric-check",
+    "route-check",
+    "assess",
+    "controls",
+    "security",
+    "scale",
+    "traffic",
+    "audit",
+    "homograph",
+    "pqc-dnssec",
+    "tda-demo",
+    "auto-check",
+    "kg-demo",
 ];
+
+/// Domain-independent built-in `whitedns` diagnostics.
+pub fn is_no_domain_subcommand(subcmd: &str) -> bool {
+    matches!(
+        subcmd,
+        "fabric-check" | "route-check" | "tda-demo" | "auto-check" | "kg-demo" | "doctor"
+    )
+}
+
+/// Detect repository root containing `labs/` for local Containerlab/SR Linux tools.
+pub fn detect_repo_root() -> Option<PathBuf> {
+    if let Some(env_root) = std::env::var_os("WHITEDNS_ROOT") {
+        let p = PathBuf::from(env_root);
+        if p.join("labs").is_dir() {
+            return Some(p);
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        for cand in [cwd.clone(), cwd.join("..")] {
+            if cand.join("labs").is_dir() {
+                return Some(cand);
+            }
+        }
+    }
+    for fixed in ["/mnt/e/WhiteDNS", "E:\\WhiteDNS"] {
+        let p = PathBuf::from(fixed);
+        if p.join("labs").is_dir() {
+            return Some(p);
+        }
+    }
+    None
+}
+
+/// Check whether a CLI helper exists on PATH.
+pub fn command_exists(name: &str) -> bool {
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            if dir.join(name).is_file() {
+                return true;
+            }
+            if cfg!(windows) && dir.join(format!("{name}.exe")).is_file() {
+                return true;
+            }
+        }
+    }
+    false
+}
 
 /// Returns `true` if `subcmd` is in the read-only allowlist.
 pub fn is_allowed_subcommand(subcmd: &str) -> bool {
@@ -304,7 +365,7 @@ impl CliRunner {
         }
 
         let domain = domain.trim().to_string();
-        if !is_valid_domain(&domain) {
+        if !is_no_domain_subcommand(subcmd) && !is_valid_domain(&domain) {
             return Err(format!("Invalid domain name: '{domain}'"));
         }
 
@@ -314,8 +375,13 @@ impl CliRunner {
         })?;
 
         let subcmd_owned = subcmd.to_string();
-        let args = vec![subcmd_owned.clone(), domain.clone()];
-        let cmd_label = format!("{subcmd_owned} {domain}");
+        let mut args = vec![subcmd_owned.clone()];
+        let cmd_label = if is_no_domain_subcommand(&subcmd_owned) {
+            subcmd_owned.clone()
+        } else {
+            args.push(domain.clone());
+            format!("{subcmd_owned} {domain}")
+        };
 
         self.busy = true;
         self.active_label = cmd_label.clone();
@@ -377,6 +443,137 @@ impl CliRunner {
             }
         });
 
+        Ok(())
+    }
+
+    /// Spawn an allowlisted safe Containerlab / SR Linux lab inspection action (no shell).
+    pub fn spawn_lab_action(&mut self, action: &str) -> Result<(), String> {
+        if self.busy {
+            return Err("A WhiteDNS command is already running.".to_string());
+        }
+        let repo = detect_repo_root()
+            .ok_or_else(|| "Could not locate WhiteDNS repo root with labs/ directory.".to_string())?;
+
+        let (program, args, label): (PathBuf, Vec<String>, String) = match action {
+            "policy_check" => {
+                let bin = detect_whitedns_binary()
+                    .ok_or_else(|| "Could not locate `whitedns` binary.".to_string())?;
+                let rules = repo.join("labs/soar/fixtures/cpm-rules.json");
+                (
+                    bin,
+                    vec![
+                        "policy-check".to_string(),
+                        rules.display().to_string(),
+                        "--format".to_string(),
+                        "json".to_string(),
+                    ],
+                    "policy-check cpm-rules.json".to_string(),
+                )
+            }
+            "oracle_fixture" => (
+                PathBuf::from("python3"),
+                vec![
+                    repo.join("labs/dns/scripts/check-oracle.py")
+                        .display()
+                        .to_string(),
+                    "--input".to_string(),
+                    repo.join("labs/dns/fixtures/dnssec-paired.json")
+                        .display()
+                        .to_string(),
+                ],
+                "check-oracle dnssec-paired.json".to_string(),
+            ),
+            "policer_calc" => (
+                PathBuf::from("python3"),
+                vec![
+                    repo.join("labs/fabric/scripts/policer-calc.py")
+                        .display()
+                        .to_string(),
+                    "--lambda-pps".to_string(),
+                    "1400".to_string(),
+                    "--mu-pps".to_string(),
+                    "2000".to_string(),
+                    "--queue-k".to_string(),
+                    "64".to_string(),
+                    "--burst".to_string(),
+                    "400".to_string(),
+                    "--window".to_string(),
+                    "1.0".to_string(),
+                ],
+                "policer-calc leaf1 cp-dns".to_string(),
+            ),
+            "soar_dry_run" => (
+                PathBuf::from("python3"),
+                vec![
+                    repo.join("labs/soar/respond.py").display().to_string(),
+                    "--config".to_string(),
+                    repo.join("labs/soar/policy.example.json")
+                        .display()
+                        .to_string(),
+                    "--input".to_string(),
+                    repo.join("labs/soar/fixtures/findings.json")
+                        .display()
+                        .to_string(),
+                ],
+                "soar respond.py (dry-run)".to_string(),
+            ),
+            "clab_inspect" => (
+                PathBuf::from("containerlab"),
+                vec!["inspect".to_string(), "--all".to_string()],
+                "containerlab inspect --all".to_string(),
+            ),
+            "clab_graph_hint" => {
+                let bin = detect_whitedns_binary()
+                    .ok_or_else(|| "Could not locate `whitedns` binary.".to_string())?;
+                (
+                    bin,
+                    vec!["fabric-check".to_string(), "--format".to_string(), "json".to_string()],
+                    "fabric-check --format json".to_string(),
+                )
+            }
+            other => return Err(format!("Disallowed lab action: '{other}'")),
+        };
+
+        self.busy = true;
+        self.active_label = label.clone();
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let _guard = FinishGuard { tx: tx.clone() };
+            let _ = tx.send(RunnerEvent::Log(format!(
+                "Lab action: {} {}",
+                program.display(),
+                args.join(" ")
+            )));
+            match Command::new(&program).args(&args).output() {
+                Ok(output) => {
+                    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+                    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+                    let mut combined = stdout;
+                    if !stderr.trim().is_empty() {
+                        if !combined.is_empty() && !combined.ends_with('\n') {
+                            combined.push('\n');
+                        }
+                        combined.push_str("--- stderr ---\n");
+                        combined.push_str(&stderr);
+                    }
+                    if combined.trim().is_empty() {
+                        combined = format!("Exited with status {}", output.status);
+                    }
+                    let _ = tx.send(RunnerEvent::CommandOutput {
+                        cmd: label,
+                        text: combined,
+                    });
+                }
+                Err(err) => {
+                    let msg = format!("Failed to run {}: {err}", program.display());
+                    let _ = tx.send(RunnerEvent::Log(msg.clone()));
+                    let _ = tx.send(RunnerEvent::CommandOutput {
+                        cmd: label,
+                        text: msg,
+                    });
+                }
+            }
+        });
         Ok(())
     }
 
