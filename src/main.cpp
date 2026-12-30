@@ -42,6 +42,7 @@
 #include "whitedns/core/TunnelingGuard.h"
 #include "whitedns/core/AutomationEngine.h"
 #include "whitedns/core/CryptoHardening.h"
+#include "whitedns/core/LiveRuntime.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -105,6 +106,9 @@ enum class Command {
     PqcDnssec,
     KgDemo,
     AutoCheck,
+    TunnelScan,
+    KgLive,
+    DriftCheck,
     Assess,
     Summary,
     Traffic,
@@ -187,6 +191,10 @@ struct Options {
     std::string vantage;
     std::string config_path;
     std::string diff_path;
+    std::string export_stix_path;
+    std::string export_rpz_path;
+    std::string sinkhole_ips_csv;
+    std::string allowlist_path;
     bool multi_vantage = false;
     std::string arg2;
     std::vector<std::string> urls;
@@ -326,6 +334,9 @@ Command parse_command(const std::string& command) {
     if (normalized == "pqc-dnssec" || normalized == "pqc") return Command::PqcDnssec;
     if (normalized == "kg-demo" || normalized == "kg") return Command::KgDemo;
     if (normalized == "auto-check" || normalized == "automation") return Command::AutoCheck;
+    if (normalized == "tunnel-scan" || normalized == "tunnel-log") return Command::TunnelScan;
+    if (normalized == "kg-live" || normalized == "graph-live") return Command::KgLive;
+    if (normalized == "drift-check" || normalized == "drift") return Command::DriftCheck;
     if (normalized == "assess" || normalized == "assessment") return Command::Assess;
     if (normalized == "summary" || normalized == "card") return Command::Summary;
     if (normalized == "traffic" || normalized == "dns-traffic" || normalized == "flow" || normalized == "attack-traffic") return Command::Traffic;
@@ -465,6 +476,9 @@ void print_architecture() {
     row("pqc-dnssec", "fips204/205", "MTU, amp, KeyTrap guard", RED);
     row("kg-demo", "graph-kg", "PageRank, LBP, Louvain, STIX", CYAN);
     row("auto-check", "automation", "drift, backoff, redact", GREEN);
+    row("tunnel-scan", "passive", "Zeek/CSV log -> TunnelWindow", MAGENTA);
+    row("kg-live", "graph-kg", "live DNS -> KG + STIX SRO", CYAN);
+    row("drift-check", "baseline", "JSONL drift + non-dismissal", GREEN);
     row("doctor", "self", "no network", YELLOW);
     std::cout << "\n" << style("  confirmation", BOLD)
               << "  poison only if DNSSEC contradiction, disjoint resolvers, and AA disagree\n";
@@ -544,6 +558,30 @@ bool parse_options(int argc, char* argv[], Options& opt) {
                 return false;
             }
             opt.scope = argv[++i];
+        } else if (arg == "--export-stix") {
+            if (i + 1 >= argc) {
+                std::cerr << "Require argument after --export-stix\n";
+                return false;
+            }
+            opt.export_stix_path = argv[++i];
+        } else if (arg == "--export-rpz") {
+            if (i + 1 >= argc) {
+                std::cerr << "Require argument after --export-rpz\n";
+                return false;
+            }
+            opt.export_rpz_path = argv[++i];
+        } else if (arg == "--sinkhole-ips") {
+            if (i + 1 >= argc) {
+                std::cerr << "Require argument after --sinkhole-ips\n";
+                return false;
+            }
+            opt.sinkhole_ips_csv = argv[++i];
+        } else if (arg == "--allowlist" || arg == "--suppressions") {
+            if (i + 1 >= argc) {
+                std::cerr << "Require argument after --allowlist\n";
+                return false;
+            }
+            opt.allowlist_path = argv[++i];
         } else if (arg == "--proxy") {
             if (i + 1 >= argc) {
                 std::cerr << "Require argument after --proxy\n";
@@ -801,6 +839,10 @@ void load_config(Options& opt) {
         else if (key == "vantage" && opt.vantage.empty()) {
             opt.vantage = val;
             opt.dns_server = val;
+        } else if (key == "sinkhole_ips" && opt.sinkhole_ips_csv.empty()) {
+            opt.sinkhole_ips_csv = val;
+        } else if ((key == "allowlist" || key == "suppressions") && opt.allowlist_path.empty()) {
+            opt.allowlist_path = val;
         }
     }
     if (!opt.config_path.empty()) std::cout << "config " << path << "\n";
@@ -1238,7 +1280,9 @@ int main(int argc, char* argv[]) {
                   opt.command == Command::Report || opt.command == Command::Dga ||
                   opt.command == Command::WireCheck || opt.command == Command::Homograph ||
                   opt.command == Command::PqcDnssec || opt.command == Command::KgDemo ||
-                  opt.command == Command::AutoCheck || opt.command == Command::Assess ||
+                  opt.command == Command::AutoCheck || opt.command == Command::TunnelScan ||
+                  opt.command == Command::KgLive || opt.command == Command::DriftCheck ||
+                  opt.command == Command::Assess ||
                   opt.command == Command::Summary || opt.command == Command::Traffic ||
                   opt.command == Command::TrafficProto || opt.command == Command::TrafficRoute ||
                   opt.command == Command::TrafficFlow || opt.command == Command::TrafficFault ||
@@ -1339,6 +1383,72 @@ int main(int argc, char* argv[]) {
             ev.gates_passed = 0;
             ev.summary = core::redact_secrets("Probe timeout check for " + target + " (dismissable=" + (nd.dismissable_as_clean ? "true" : "false") + ")");
             std::cout << core::build_automation_event_json(ev) << "\n";
+            return 0;
+        }
+        if (opt.command == Command::TunnelScan) {
+            if (opt.domain.empty()) {
+                std::cerr << "Usage: whitedns tunnel-scan <zeek_or_csv_log>\n";
+                return 1;
+            }
+            bool file_ok = false;
+            auto rep = core::run_tunnel_log_scan(opt.domain, &file_ok);
+            if (!file_ok) {
+                std::cerr << "Cannot read log file: " << opt.domain << "\n";
+                return 1;
+            }
+            std::cout << "WhiteDNS tunnel-scan  file=" << opt.domain << "\n"
+                      << "  stage=" << rep.stage
+                      << " queries=" << rep.total_queries
+                      << " unique=" << rep.unique_queries
+                      << " unique_ratio=" << rep.unique_q_ratio
+                      << " non_ip_ratio=" << rep.non_ip_rr_ratio
+                      << " nxdomain_ratio=" << rep.nxdomain_ratio
+                      << " info_bps=" << rep.info_bytes_per_sec
+                      << " mean_zipf_kl=" << rep.mean_zipf_kl
+                      << " max_label_len=" << rep.max_label_len
+                      << " tunnel_anomaly=" << (rep.tunnel_anomaly ? "yes" : "no")
+                      << " (" << rep.reason << ")\n";
+            return 0;
+        }
+        if (opt.command == Command::KgLive) {
+            if (opt.domain.empty()) {
+                std::cerr << "Usage: whitedns kg-live <domain> [--sinkhole-ips csv] [--export-stix file]\n";
+                return 1;
+            }
+            auto rs = servers_to_use(opt);
+            auto sinkholes = core::parse_sinkhole_list(opt.sinkhole_ips_csv);
+            auto live = core::build_live_kg(opt.domain, rs, sinkholes);
+            std::cout << live.summary_json << "\n";
+            if (!opt.export_stix_path.empty()) {
+                std::ofstream out(opt.export_stix_path);
+                if (!out) {
+                    std::cerr << "Cannot write STIX bundle: " << opt.export_stix_path << "\n";
+                    return 1;
+                }
+                out << live.stix_bundle_json << "\n";
+                std::cerr << "stix exported: " << opt.export_stix_path << "\n";
+            }
+            return 0;
+        }
+        if (opt.command == Command::DriftCheck) {
+            if (opt.domain.empty()) {
+                std::cerr << "Usage: whitedns drift-check <domain>\n";
+                return 1;
+            }
+            auto rs = servers_to_use(opt);
+            std::string res = rs.empty() ? "8.8.8.8" : rs.front();
+            auto dr = core::run_live_drift_check(opt.domain, res);
+            std::cout << "WhiteDNS drift-check  domain=" << dr.domain
+                      << " resolver=" << dr.resolver
+                      << " history=" << dr.history_count
+                      << " non_dismissal=" << dr.non_dismissal.stage
+                      << " dismissable=" << (dr.non_dismissal.dismissable_as_clean ? "true" : "false")
+                      << " shifted=" << (dr.drift.shifted ? "yes" : "no")
+                      << " drift_confirmed=" << (dr.drift.drift_confirmed ? "yes" : "no")
+                      << " js_div=" << dr.drift.js_divergence
+                      << " rtt_z=" << dr.drift.rtt_robust_z
+                      << " action=" << dr.drift.action
+                      << " baseline=" << dr.baseline_path << "\n";
             return 0;
         }
         if (opt.command == Command::Assess) {
@@ -1669,7 +1779,8 @@ int main(int argc, char* argv[]) {
         if (opt.command == Command::Poison) {
             std::vector<std::string> rs = opt.dns_servers_multi;
             if (rs.empty() && !opt.dns_server.empty()) rs = {opt.dns_server};
-            auto report = core::run_poison_classifier(opt.domain, rs);
+            auto sinkholes = core::parse_sinkhole_list(opt.sinkhole_ips_csv);
+            auto report = core::run_poison_classifier(opt.domain, rs, sinkholes);
             core::print_poison_classifier(report);
             return 0;
         }
@@ -1850,6 +1961,31 @@ int main(int argc, char* argv[]) {
 
     if (opt.command == Command::Audit) {
         FrameworkAuditReport audit = run_framework_audit(opt.domain, servers_to_use(opt));
+        std::vector<core::SuppressionRule> suppressions;
+        if (!opt.allowlist_path.empty()) {
+            suppressions = core::load_suppression_file(opt.allowlist_path);
+        }
+        std::string now_utc = build_grc_workpaper_v2(audit)["generated_at_utc"].asString();
+        if (!opt.export_stix_path.empty() || !opt.export_rpz_path.empty()) {
+            std::vector<core::IndicatorRecord> indicators;
+            for (const auto& f : audit.findings) {
+                if (core::is_suppressed(f.finding_id, opt.domain, now_utc, suppressions)) continue;
+                core::IndicatorRecord ind;
+                ind.rule_id = f.finding_id;
+                ind.domain = opt.domain;
+                ind.stage = f.status == "fail" ? "CONFIRMED" : f.status == "warning" ? "ANOMALY" : "OBSERVATION";
+                ind.confidence = f.status == "fail" ? "high" : f.status == "warning" ? "medium" : "low";
+                ind.description = f.message;
+                ind.valid_from_utc = now_utc;
+                indicators.push_back(ind);
+            }
+            if (!opt.export_stix_path.empty()) {
+                core::export_indicators_stix_file(indicators, opt.export_stix_path, true);
+            }
+            if (!opt.export_rpz_path.empty()) {
+                core::export_indicators_rpz_file("rpz.whitedns.local", indicators, opt.export_rpz_path, true);
+            }
+        }
         if (!opt.workpaper_path.empty()) {
             std::ofstream out(opt.workpaper_path);
             if (!out) {
@@ -1880,6 +2016,7 @@ int main(int argc, char* argv[]) {
         } else if (opt.format == "zeek-json" || opt.format == "sigma-json") {
             std::string res = servers_to_use(opt).empty() ? "8.8.8.8" : servers_to_use(opt).front();
             for (const auto& f : audit.findings) {
+                if (!suppressions.empty() && core::is_suppressed(f.finding_id, opt.domain, now_utc, suppressions)) continue;
                 core::SiemEvent ev;
                 ev.qname = opt.domain;
                 ev.qtype_name = "AUDIT";

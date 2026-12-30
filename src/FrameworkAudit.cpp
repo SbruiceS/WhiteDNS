@@ -4,10 +4,13 @@
 #include "whitedns/Dnssec.h"
 #include "whitedns/IanaDns.h"
 #include "whitedns/core/DohClient.h"
+#include "whitedns/core/Transport.h"
+#include "whitedns/core/Wire.h"
 
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <iomanip>
@@ -121,6 +124,77 @@ bool looks_spf(const std::string& txt) {
 
 bool looks_dmarc(const std::string& txt) {
     return txt.find("v=DMARC1") != std::string::npos;
+}
+
+std::string trim_trailing_dot(std::string s) {
+    while (!s.empty() && s.back() == '.') s.pop_back();
+    return s;
+}
+
+std::string trim_ascii_ws(const std::string& s) {
+    size_t start = 0;
+    while (start < s.size() && std::isspace(static_cast<unsigned char>(s[start]))) ++start;
+    size_t end = s.size();
+    while (end > start && std::isspace(static_cast<unsigned char>(s[end - 1]))) --end;
+    return s.substr(start, end - start);
+}
+
+// Conservative local heuristic mirroring ThreatEngine::is_dangling_cloud_cname_hint
+// (kept local so whitedns_test_research does not require linking ThreatEngine.cpp).
+bool is_dangling_cloud_cname_hint_local(const std::string& cname_target) {
+    std::string t = trim_trailing_dot(cname_target);
+    std::transform(t.begin(), t.end(), t.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (t.empty()) return false;
+
+    static const char* kCloudSuffixes[] = {
+        "s3.amazonaws.com",
+        "elasticbeanstalk.com",
+        "azurewebsites.net",
+        "trafficmanager.net",
+        "cloudapp.azure.com",
+        "cloudapp.net",
+        "blob.core.windows.net",
+        "github.io",
+        "herokuapp.com",
+        "herokudns.com",
+        "netlify.app",
+        "vercel.app",
+        "pages.dev",
+        "myshopify.com",
+        "zendesk.com",
+        "surge.sh",
+        "bitbucket.io",
+        "gitlab.io",
+        "pantheonsite.io",
+        "ghost.io",
+        "readme.io",
+        "statuspage.io"
+    };
+    for (const char* sfx : kCloudSuffixes) {
+        if (ends_with_domain(t, sfx)) return true;
+    }
+    return false;
+}
+
+std::string extract_dmarc_policy(const std::string& txt) {
+    std::stringstream ss(txt);
+    std::string part;
+    while (std::getline(ss, part, ';')) {
+        std::string item = trim_ascii_ws(part);
+        auto eq = item.find('=');
+        if (eq == std::string::npos) continue;
+        std::string key = trim_ascii_ws(item.substr(0, eq));
+        std::transform(key.begin(), key.end(), key.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (key == "p") {
+            std::string val = trim_ascii_ws(item.substr(eq + 1));
+            std::transform(val.begin(), val.end(), val.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            return val;
+        }
+    }
+    return "";
 }
 
 int severity_points(const std::string& severity, const std::string& status) {
@@ -1004,9 +1078,446 @@ FrameworkAuditReport run_framework_audit(const std::string& domain,
         report.findings.push_back(f);
     }
 
+    // RFC-CNAME-018: Expanded dangling-CNAME hygiene across common operational subdomains.
+    {
+        static const std::array<const char*, 10> kSubLabels = {
+            "mail", "blog", "dev", "staging", "cdn", "api", "docs", "portal", "app", "status"
+        };
+        std::vector<std::string> dangling;
+        int cnames_found = 0;
+        int cloud_hint_count = 0;
+        Json::Value rows(Json::arrayValue);
+        Json::Value labels_ev(Json::arrayValue);
+
+        for (const char* label : kSubLabels) {
+            labels_ev.append(label);
+            const std::string owner = std::string(label) + "." + domain;
+            DnsResponse cname_q = client.query(owner, servers.front(), DNS_TYPE_CNAME);
+            report.queries.push_back(cname_q);
+            // Skip silently if NXDOMAIN or lookup error on the subdomain label itself.
+            if (cname_q.error || cname_q.rcode == 3) continue;
+
+            for (const auto& rec : cname_q.answers) {
+                if (rec.type != DNS_TYPE_CNAME) continue;
+                cnames_found++;
+                std::string target = trim_trailing_dot(rec.value);
+                DnsResponse dest_a = client.query(target, servers.front(), DNS_TYPE_A);
+                report.queries.push_back(dest_a);
+                bool resolved = !dest_a.error && dest_a.rcode != 3 && !dest_a.answers.empty();
+                uint16_t final_rcode = dest_a.rcode;
+                if (!resolved) {
+                    DnsResponse dest_aaaa = client.query(target, servers.front(), DNS_TYPE_AAAA);
+                    report.queries.push_back(dest_aaaa);
+                    if (!dest_aaaa.error && dest_aaaa.rcode != 3 && !dest_aaaa.answers.empty()) {
+                        resolved = true;
+                        final_rcode = dest_aaaa.rcode;
+                    }
+                }
+                bool cloud_hint = false;
+                if (!resolved) {
+                    cloud_hint = is_dangling_cloud_cname_hint_local(target);
+                    if (cloud_hint) cloud_hint_count++;
+                    dangling.push_back(owner + " -> " + target);
+                }
+                Json::Value row(Json::objectValue);
+                row["owner"] = owner;
+                row["target"] = target;
+                row["target_rcode"] = iana_rcode_name(final_rcode);
+                row["dangling"] = !resolved;
+                row["cloud_hint"] = cloud_hint;
+                if (cloud_hint) {
+                    row["note"] = "Potential dangling cloud/SaaS suffix hint; verify ownership manually (not proof of takeover).";
+                }
+                rows.append(row);
+            }
+        }
+
+        std::string msg;
+        if (dangling.empty()) {
+            msg = "No dangling CNAMEs observed across " + std::to_string(kSubLabels.size()) +
+                  " common operational subdomains (" + std::to_string(cnames_found) + " CNAME record(s) resolved).";
+        } else {
+            msg = std::to_string(dangling.size()) + " operational subdomain CNAME target(s) failed to resolve";
+            if (cloud_hint_count > 0) {
+                msg += " (" + std::to_string(cloud_hint_count) +
+                       " match a conservative cloud/SaaS suffix hint for manual ownership review; not proof of takeover)";
+            }
+            msg += ".";
+        }
+        auto f = make_finding(
+            "RFC-CNAME-018", "Operational subdomain dangling CNAME hygiene",
+            dangling.empty() ? "pass" : "warning",
+            dangling.empty() ? "info" : "medium",
+            msg,
+            "SANS: stale DNS / dangling operational subdomain records",
+            "T1584.001", "Resource Development",
+            "RFC1034 CNAME; RFC1912 data hygiene",
+            "ISACA COBIT BAI09 assets; BAI10 change",
+            dangling.empty()
+                ? "Audit retired SaaS/CDN CNAME entries during service decommissioning."
+                : "Remove or retarget unresolved subdomain CNAME records and confirm external resource ownership.");
+        f.evidence["checked_labels"] = labels_ev;
+        f.evidence["cnames_found"] = cnames_found;
+        f.evidence["dangling_count"] = static_cast<int>(dangling.size());
+        f.evidence["cloud_hint_count"] = cloud_hint_count;
+        f.evidence["cnames"] = rows;
+        report.findings.push_back(f);
+    }
+
+    // RFC-AXFR-019: All-NS AXFR hygiene coverage (capped at 6 authoritative NS hosts,
+    // reusing the RFC-AXFR-014 probe for the first host to avoid redundant packets).
+    {
+        constexpr size_t kMaxAxfrNs = 6;
+        std::vector<std::string> targets;
+        if (ns.empty()) {
+            targets.push_back(trim_trailing_dot(servers.front()));
+        } else {
+            for (const auto& nshost : ns) {
+                if (targets.size() >= kMaxAxfrNs) break;
+                targets.push_back(trim_trailing_dot(nshost));
+            }
+        }
+
+        int checked_ns = 0;
+        int exposed_count = 0;
+        int refused_count = 0;
+        Json::Value rows(Json::arrayValue);
+
+        for (const auto& host : targets) {
+            const DnsResponse* cached = nullptr;
+            std::string host_lc = to_lower_ascii(host);
+            for (const auto& q : report.queries) {
+                if (q.query_type == DNS_TYPE_AXFR && to_lower_ascii(trim_trailing_dot(q.server)) == host_lc) {
+                    cached = &q;
+                    break;
+                }
+            }
+            DnsResponse resp;
+            if (cached) {
+                resp = *cached;
+            } else {
+                resp = client.query(domain, host, DNS_TYPE_AXFR);
+                report.queries.push_back(resp);
+            }
+            checked_ns++;
+
+            const bool refused = (resp.rcode == 5 || resp.rcode == 9 || resp.rcode == 4);
+            const bool leaked = (!resp.error && resp.rcode == 0 && !resp.answers.empty());
+            const bool exposed = (!refused && leaked);
+            if (refused) refused_count++;
+            if (exposed) exposed_count++;
+
+            Json::Value row(Json::objectValue);
+            row["ns"] = host;
+            row["rcode"] = iana_rcode_name(resp.rcode);
+            row["refused"] = refused;
+            row["exposed"] = exposed;
+            row["error"] = resp.error_message;
+            rows.append(row);
+        }
+
+        std::string msg = "checked_ns=" + std::to_string(checked_ns);
+        if (!ns.empty() && ns.size() > kMaxAxfrNs) {
+            msg += " (capped from " + std::to_string(ns.size()) + " authoritative NS hosts)";
+        }
+        if (exposed_count > 0) {
+            msg += "; " + std::to_string(exposed_count) + " authoritative NS host(s) returned zone data without REFUSED. Restrict AXFR with ACL/TSIG (RFC 5936).";
+        } else {
+            msg += "; no authoritative NS host exposed zone data (" + std::to_string(refused_count) + " returned REFUSED/NOTAUTH/NOTIMP).";
+        }
+
+        auto f = make_finding(
+            "RFC-AXFR-019", "All-NS AXFR hygiene coverage",
+            exposed_count > 0 ? "fail" : "pass",
+            exposed_count > 0 ? "high" : "info",
+            msg,
+            "SANS: zone transfer leakage across full authoritative NS set",
+            "T1590.002", "Reconnaissance",
+            "RFC5936 AXFR",
+            "ISACA COBIT DSS05.02 least functionality of name service",
+            exposed_count > 0
+                ? "Disable public AXFR on all listed authoritative servers; allow transfers only to authorized secondaries via ACL/TSIG."
+                : "Maintain consistent AXFR refusal posture across all primary and secondary nameservers.");
+        f.evidence["checked_ns"] = checked_ns;
+        f.evidence["total_ns"] = static_cast<int>(ns.size());
+        f.evidence["ns_cap"] = static_cast<int>(kMaxAxfrNs);
+        f.evidence["exposed_count"] = exposed_count;
+        f.evidence["refused_count"] = refused_count;
+        f.evidence["servers"] = rows;
+        report.findings.push_back(f);
+    }
+
+    // RFC-MTASTS-020: MTA-STS TXT policy (RFC 8461).
+    {
+        DnsResponse mta_resp = client.query("_mta-sts." + domain, servers.front(), DNS_TYPE_TXT);
+        report.queries.push_back(mta_resp);
+        bool has_mta_sts = false;
+        Json::Value recs(Json::arrayValue);
+        if (!mta_resp.error) {
+            for (const auto& rec : mta_resp.answers) {
+                if (rec.type != DNS_TYPE_TXT) continue;
+                recs.append(rec.value);
+                if (rec.value.find("v=STSv1") != std::string::npos) has_mta_sts = true;
+            }
+        }
+        auto f = make_finding(
+            "RFC-MTASTS-020", "MTA-STS policy record",
+            has_mta_sts ? "pass" : "warning",
+            has_mta_sts ? "info" : "low",
+            has_mta_sts
+                ? "MTA-STS policy record (v=STSv1) published at _mta-sts." + domain + "."
+                : "No valid MTA-STS TXT record (v=STSv1) observed at _mta-sts." + domain + " (RFC 8461).",
+            "SANS: mail transport downgrade and TLS enforcement",
+            "T1557", "Adversary-in-the-middle class",
+            "RFC8461 MTA-STS",
+            "ISACA COBIT DSS05.02; APO13 Security",
+            has_mta_sts
+                ? "Keep MTA-STS policy mode and hosted policy file synchronized with MX records."
+                : "Publish _mta-sts TXT (v=STSv1) and corresponding HTTPS policy file if domain handles SMTP.");
+        f.evidence["present"] = has_mta_sts;
+        f.evidence["records"] = recs;
+        report.findings.push_back(f);
+    }
+
+    // RFC-TLSRPT-021: SMTP TLS Reporting TXT policy (RFC 8460).
+    {
+        DnsResponse tlsrpt_resp = client.query("_smtp._tls." + domain, servers.front(), DNS_TYPE_TXT);
+        report.queries.push_back(tlsrpt_resp);
+        bool has_tls_rpt = false;
+        Json::Value recs(Json::arrayValue);
+        if (!tlsrpt_resp.error) {
+            for (const auto& rec : tlsrpt_resp.answers) {
+                if (rec.type != DNS_TYPE_TXT) continue;
+                recs.append(rec.value);
+                if (rec.value.find("v=TLSRPTv1") != std::string::npos) has_tls_rpt = true;
+            }
+        }
+        auto f = make_finding(
+            "RFC-TLSRPT-021", "SMTP TLS Reporting (TLSRPT)",
+            has_tls_rpt ? "pass" : "warning",
+            has_tls_rpt ? "info" : "low",
+            has_tls_rpt
+                ? "SMTP TLS Reporting record (v=TLSRPTv1) published at _smtp._tls." + domain + "."
+                : "No valid TLSRPT TXT record (v=TLSRPTv1) observed at _smtp._tls." + domain + " (RFC 8460).",
+            "SANS: mail TLS failure telemetry and monitoring",
+            "T1557", "Adversary-in-the-middle class",
+            "RFC8460 SMTP TLS Reporting",
+            "ISACA COBIT DSS05.07; MEA01 Performance Monitoring",
+            has_tls_rpt
+                ? "Review periodic TLSRPT reports for unexpected TLS validation failures."
+                : "Publish _smtp._tls TXT (v=TLSRPTv1) with a monitored rua= reporting endpoint.");
+        f.evidence["present"] = has_tls_rpt;
+        f.evidence["records"] = recs;
+        report.findings.push_back(f);
+    }
+
+    // RFC-BIMI-022: Brand Indicators for Message Identification (informational only).
+    {
+        DnsResponse bimi_resp = client.query("default._bimi." + domain, servers.front(), DNS_TYPE_TXT);
+        report.queries.push_back(bimi_resp);
+        bool has_bimi = false;
+        Json::Value recs(Json::arrayValue);
+        if (!bimi_resp.error) {
+            for (const auto& rec : bimi_resp.answers) {
+                if (rec.type != DNS_TYPE_TXT) continue;
+                recs.append(rec.value);
+                if (rec.value.find("v=BIMI1") != std::string::npos) has_bimi = true;
+            }
+        }
+        auto f = make_finding(
+            "RFC-BIMI-022", "BIMI brand indicator record",
+            has_bimi ? "pass" : "info",
+            "info",
+            has_bimi
+                ? "BIMI record (v=BIMI1) published at default._bimi." + domain + "."
+                : "No BIMI record (v=BIMI1) at default._bimi." + domain + ". Informational only; optional once DMARC enforcement is active.",
+            "SANS: email brand trust and anti-spoofing hygiene",
+            "T1586", "Resource Development",
+            "draft-blank-ietf-bimi / BIMI Group spec",
+            "ISACA COBIT DSS05.02; APO13 Security",
+            has_bimi
+                ? "Maintain valid SVG logo and VMC certificate alignment if required by receiving providers."
+                : "Optional: consider BIMI after enforcing DMARC p=quarantine or p=reject.");
+        f.evidence["present"] = has_bimi;
+        f.evidence["records"] = recs;
+        report.findings.push_back(f);
+    }
+
+    // RFC-DMARCBIS-023: DMARCbis policy enforcement assessment (RFC 9989-9991).
+    {
+        std::string policy;
+        bool dmarc_present = false;
+        if (!dmarc_resp.error) {
+            for (const auto& rec : dmarc_resp.answers) {
+                if (rec.type != DNS_TYPE_TXT || !looks_dmarc(rec.value)) continue;
+                dmarc_present = true;
+                policy = extract_dmarc_policy(rec.value);
+                break;
+            }
+        }
+        const bool enforcing = (policy == "reject" || policy == "quarantine");
+        std::string status = enforcing ? "pass" : "warning";
+        std::string sev = enforcing ? "info" : "low";
+        std::string msg;
+        if (!dmarc_present) {
+            msg = "No _dmarc TXT record observed; DMARCbis (RFC 9989-9991) domain-level spoofing protection is absent.";
+        } else if (enforcing) {
+            msg = "DMARC policy is enforcing (p=" + policy + "), aligned with DMARCbis (RFC 9989-9991) guidance.";
+        } else if (policy == "none") {
+            msg = "DMARC policy is monitor-only (p=none). Transition toward p=quarantine or p=reject per DMARCbis (RFC 9989-9991).";
+        } else {
+            msg = "DMARC record is present but policy tag p= is missing or unrecognized ('" + policy + "').";
+        }
+        auto f = make_finding(
+            "RFC-DMARCBIS-023", "DMARCbis policy enforcement",
+            status, sev, msg,
+            "SANS: email authentication enforcement",
+            "T1586", "Resource Development",
+            "RFC9989-9991 DMARCbis; RFC7489 DMARC",
+            "ISACA COBIT DSS05.02; APO13 Security",
+            enforcing
+                ? "Monitor aggregate reports and verify organizational domain alignment."
+                : "Publish _dmarc TXT with p=quarantine or p=reject after validating legitimate sending sources.");
+        f.evidence["dmarc_present"] = dmarc_present;
+        f.evidence["policy"] = policy;
+        f.evidence["enforcement"] = enforcing;
+        report.findings.push_back(f);
+    }
+
+    // RFC-CAA-024: CAA certificate issuance governance (RFC 8659).
+    {
+        bool has_issue = false;
+        bool has_issuewild = false;
+        bool has_iodef = false;
+        Json::Value ev(Json::arrayValue);
+        for (const auto& v : caa) {
+            ev.append(v);
+            std::string lv = to_lower_ascii(v);
+            if (lv.find("issuewild") != std::string::npos) has_issuewild = true;
+            else if (lv.find("issue") != std::string::npos) has_issue = true;
+            if (lv.find("iodef") != std::string::npos) has_iodef = true;
+        }
+        auto f = make_finding(
+            "RFC-CAA-024", "CAA unauthorized-CA issuance governance",
+            caa.empty() ? "warning" : "pass",
+            caa.empty() ? "low" : "info",
+            caa.empty()
+                ? "No CAA record published (RFC 8659). Adding issue/issuewild CAA records helps prevent unauthorized CA certificate issuance."
+                : "CAA record(s) published to restrict authorized certificate authorities (RFC 8659).",
+            "SANS: TLS certificate issuance governance",
+            "T1588.004", "Resource Development",
+            "RFC8659 CAA",
+            "ISACA COBIT DSS05.02; BAI10 Change Management",
+            caa.empty()
+                ? "Publish RFC 8659 CAA issue/issuewild records specifying approved Certificate Authorities and optionally iodef."
+                : "Keep authorized CA list current before certificate renewals or CA migrations.");
+        f.evidence["present"] = !caa.empty();
+        f.evidence["caa"] = ev;
+        f.evidence["has_issue"] = has_issue;
+        f.evidence["has_issuewild"] = has_issuewild;
+        f.evidence["has_iodef"] = has_iodef;
+        report.findings.push_back(f);
+    }
+
+    // RFC-DNSSEC-025: DNSSEC-validating resolver sanity note (DO=1, AD flag / RRSIG check).
+    {
+        bool zone_dnssec_material = false;
+        for (const auto& q : report.queries) {
+            auto check_recs = [&](const std::vector<DnsRecord>& recs) {
+                for (const auto& rec : recs) {
+                    if (rec.type == DNS_TYPE_DS || rec.type == DNS_TYPE_DNSKEY) {
+                        zone_dnssec_material = true;
+                    }
+                }
+            };
+            check_recs(q.answers);
+            check_recs(q.authority);
+        }
+
+        const std::string probe_resolver = servers.front();
+        const auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                std::chrono::system_clock::now().time_since_epoch())
+                                .count();
+        const uint16_t qid = static_cast<uint16_t>((now_ms ^ 0x5a3cu) & 0xffffu);
+        auto pkt = core::build_query_message(domain, DNS_TYPE_SOA, qid, /*recursion_desired=*/true, /*edns_dnssec_ok=*/true);
+        core::UdpTransport udp;
+        auto raw = udp.query(probe_resolver, 53, pkt, std::chrono::milliseconds(2500));
+        core::Message parsed;
+        bool probe_ok = false;
+        if (raw.ok) {
+            parsed = core::parse_message(raw.bytes);
+            if (parsed.flags.tc) {
+                core::TcpTransport tcp;
+                auto tcp_raw = tcp.query(probe_resolver, 53, pkt, std::chrono::milliseconds(2500));
+                if (tcp_raw.ok) {
+                    parsed = core::parse_message(tcp_raw.bytes);
+                }
+            }
+            probe_ok = parsed.parse_error.empty();
+        }
+
+        int rrsig_count = 0;
+        for (const auto& rec : parsed.answers) {
+            if (rec.type == DNS_TYPE_RRSIG) rrsig_count++;
+        }
+        for (const auto& rec : parsed.authority) {
+            if (rec.type == DNS_TYPE_RRSIG) rrsig_count++;
+        }
+        const bool ad_flag = probe_ok && parsed.flags.ad;
+        const bool rrsig_present = probe_ok && rrsig_count > 0;
+
+        std::string status = "info";
+        std::string sev = "info";
+        std::string msg;
+        if (!probe_ok) {
+            msg = "DNSSEC resolver sanity probe with dnssec_ok=true to " + probe_resolver + " did not complete (" +
+                  (raw.ok ? parsed.parse_error : raw.error) + ").";
+        } else if (ad_flag) {
+            status = "pass";
+            msg = "Resolver " + probe_resolver + " returned AD=1 with dnssec_ok=true (validating DNSSEC response observed" +
+                  (rrsig_present ? "; " + std::to_string(rrsig_count) + " RRSIG record(s) returned)." : ").");
+        } else if (rrsig_present) {
+            status = "warning";
+            sev = "low";
+            msg = "Resolver " + probe_resolver + " returned " + std::to_string(rrsig_count) +
+                  " RRSIG record(s) with dnssec_ok=true, but AD=0 (resolver did not assert DNSSEC validation).";
+        } else if (!zone_dnssec_material) {
+            status = "info";
+            msg = "Zone appears unsigned (no DS/DNSKEY observed); AD=0 and absent RRSIG from " + probe_resolver +
+                  " are expected and do not indicate a broken resolver or bogus zone.";
+        } else {
+            status = "warning";
+            sev = "low";
+            msg = "DNSSEC material (DS/DNSKEY) exists for the zone, but resolver " + probe_resolver +
+                  " returned AD=0 and no RRSIG records with dnssec_ok=true.";
+        }
+
+        auto f = make_finding(
+            "RFC-DNSSEC-025", "DNSSEC-validating resolver sanity check",
+            status, sev, msg,
+            "SANS: validating resolver behavior and AD-bit integrity",
+            "T1557", "Adversary-in-the-middle class",
+            "RFC4035 §3.2.3 AD flag; RFC6840; RFC8914",
+            "ISACA COBIT DSS05.02; MEA01 Performance Monitoring",
+            (status == "warning")
+                ? "Verify recursive resolvers perform DNSSEC validation and return SERVFAIL for bogus signatures."
+                : "No immediate resolver change required; keep validating DNSSEC enabled on recursive paths.");
+        f.evidence["resolver"] = probe_resolver;
+        f.evidence["qtype"] = "SOA";
+        f.evidence["dnssec_ok_sent"] = true;
+        f.evidence["edns_present"] = probe_ok && parsed.has_edns;
+        f.evidence["ad_flag"] = ad_flag;
+        f.evidence["rrsig_present"] = rrsig_present;
+        f.evidence["rrsig_count"] = rrsig_count;
+        f.evidence["zone_dnssec_material"] = zone_dnssec_material;
+        f.evidence["rcode"] = probe_ok ? iana_rcode_name(parsed.flags.rcode) : "ERROR";
+        f.evidence["probe_ok"] = probe_ok;
+        report.findings.push_back(f);
+    }
+
     int score = 0;
     for (const auto& f : report.findings) score += severity_points(f.severity, f.status);
-    report.fault_score = std::min(score, 100);
+    report.fault_score = std::max(0, std::min(score, 100));
     if (report.fault_score >= 60) report.posture = "exposed";
     else if (report.fault_score >= 30) report.posture = "degraded";
     else report.posture = "resilient";

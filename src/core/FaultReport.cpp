@@ -77,40 +77,69 @@ DifferentialDiag run_cd_differential(const std::string& qname,
     UdpTransport udp;
     TcpTransport tcp;
 
-    auto send_probe = [&](bool set_cd, bool& ok_out, uint16_t& rcode_out) {
+    auto send_probe = [&](bool set_cd, bool& ok_out, uint16_t& rcode_out,
+                          bool& has_ede_out, uint16_t& ede_code_out, std::string& ede_text_out) {
         ok_out = false;
         rcode_out = 0;
-        auto pkt = build_query_message(qname, qtype, next_txid(), true, true);
+        has_ede_out = false;
+        ede_code_out = 0;
+        ede_text_out.clear();
+
+        const uint16_t txid = next_txid();
+        auto pkt = build_query_message(qname, qtype, txid, true, true);
         if (set_cd && pkt.size() >= 4) {
             // RFC 1035/4035 header flags byte 3: RA(0x80) Z(0x40) AD(0x20) CD(0x10) RCODE(0x0f).
             pkt[3] |= 0x10;
         }
+        Message qmsg;
+        qmsg.id = txid;
+        qmsg.question.qname = qname;
+        qmsg.question.qtype = qtype;
+        qmsg.question.qclass = 1;
+
         auto tr = udp.query(res, 53, pkt, timeout);
         if (!tr.ok || tr.bytes.empty()) return;
         Message msg = parse_message(tr.bytes);
+        if (!msg.parse_error.empty() || !validate_response_echo(qmsg, msg)) return;
         if (msg.flags.tc) {
             auto ttr = tcp.query(res, 53, pkt, timeout);
             if (ttr.ok && !ttr.bytes.empty()) {
                 msg = parse_message(ttr.bytes);
+                if (!msg.parse_error.empty() || !validate_response_echo(qmsg, msg)) return;
             }
         }
-        if (!msg.parse_error.empty()) return;
         ok_out = true;
         rcode_out = msg.flags.rcode;
+        if (msg.ede.present) {
+            has_ede_out = true;
+            ede_code_out = msg.ede.info_code;
+            ede_text_out = msg.ede.extra_text.empty()
+                               ? std::string(ede_code_name(msg.ede.info_code))
+                               : msg.ede.extra_text;
+        }
     };
 
     bool cd0_ok = false, cd1_ok = false;
     uint16_t cd0_rcode = 0, cd1_rcode = 0;
-    send_probe(false, cd0_ok, cd0_rcode);
+    bool cd0_has_ede = false, cd1_has_ede = false;
+    uint16_t cd0_ede_code = 0, cd1_ede_code = 0;
+    std::string cd0_ede_text, cd1_ede_text;
+
+    send_probe(false, cd0_ok, cd0_rcode, cd0_has_ede, cd0_ede_code, cd0_ede_text);
     // Query CD=1 whenever CD=0 failed or returned non-NOERROR (or always for differential proof on SERVFAIL).
     if (!cd0_ok || cd0_rcode != 0) {
-        send_probe(true, cd1_ok, cd1_rcode);
+        send_probe(true, cd1_ok, cd1_rcode, cd1_has_ede, cd1_ede_code, cd1_ede_text);
     } else {
         cd1_ok = cd0_ok;
         cd1_rcode = cd0_rcode;
     }
 
-    return classify_cd_differential(qname, res, cd0_ok, cd0_rcode, cd1_ok, cd1_rcode);
+    const bool has_ede = cd0_has_ede || cd1_has_ede;
+    const uint16_t ede_code = cd0_has_ede ? cd0_ede_code : cd1_ede_code;
+    const std::string ede_text = cd0_has_ede ? cd0_ede_text : cd1_ede_text;
+
+    return classify_cd_differential(qname, res, cd0_ok, cd0_rcode, cd1_ok, cd1_rcode,
+                                    has_ede, ede_code, ede_text);
 }
 
 void run_print_faults(const std::string& qname) {
@@ -136,6 +165,16 @@ void run_print_faults(const std::string& qname) {
               << " DS→DNSKEY=" << (path.ds_matches_key ? "MATCH" : "no-match")
               << " DS=" << path.ds_count << " DNSKEY=" << path.dnskey_count
               << " RRSIG=" << path.rrsig_count << "\n";
+
+    auto diff = run_cd_differential(qname, "8.8.8.8", DNS_TYPE_A);
+    std::cout << "CD-DIFF class=" << diff.classification
+              << " CD=0:" << (diff.cd0_ok ? std::string("rcode=") + std::to_string(diff.cd0_rcode) : "fail")
+              << " CD=1:" << (diff.cd1_ok ? std::string("rcode=") + std::to_string(diff.cd1_rcode) : "fail");
+    if (diff.has_ede) {
+        std::cout << " EDE=" << diff.ede_code;
+        if (!diff.ede_text.empty()) std::cout << " (" << diff.ede_text << ")";
+    }
+    std::cout << "\n";
 
     auto detect = run_threat_detect(qname);
     int faults = 0;

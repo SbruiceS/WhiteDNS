@@ -3,9 +3,20 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <random>
 
 namespace whitedns {
 namespace core {
+
+namespace {
+
+uint16_t random_txid() {
+    static thread_local std::mt19937 rng{std::random_device{}()};
+    std::uniform_int_distribution<uint16_t> dist(0, 0xffffu);
+    return dist(rng);
+}
+
+} // namespace
 
 ResolverEngine::ResolverEngine(std::chrono::milliseconds timeout) : timeout_(timeout) {}
 
@@ -65,7 +76,14 @@ Observation ResolverEngine::query_uncached(const std::string& qname,
                       std::chrono::system_clock::now().time_since_epoch())
                       .count();
 
-    auto packet = build_query_message(qname, qtype, static_cast<uint16_t>(obs.unix_ms & 0xffff), true, dnssec_ok);
+    const uint16_t txid = random_txid();
+    auto packet = build_query_message(qname, qtype, txid, true, dnssec_ok);
+    Message qmsg;
+    qmsg.id = txid;
+    qmsg.question.qname = qname;
+    qmsg.question.qtype = qtype;
+    qmsg.question.qclass = 1;
+
     TransportResult raw;
     if (transport == TransportKind::Tcp) raw = tcp_.query(obs.resolver, 53, packet, timeout_);
     else raw = udp_.query(obs.resolver, 53, packet, timeout_);
@@ -76,14 +94,30 @@ Observation ResolverEngine::query_uncached(const std::string& qname,
         return obs;
     }
     obs.message = parse_message(raw.bytes);
-    if (obs.message.flags.tc && transport == TransportKind::Udp) {
+    std::string echo_err;
+    bool echo_ok = obs.message.parse_error.empty() && validate_response_echo(qmsg, obs.message, &echo_err);
+
+    if (echo_ok && obs.message.flags.tc && transport == TransportKind::Udp) {
         raw = tcp_.query(obs.resolver, 53, packet, timeout_);
         obs.transport = "tcp-fallback";
         obs.rtt = raw.rtt;
-        if (raw.ok) obs.message = parse_message(raw.bytes);
+        if (raw.ok) {
+            obs.message = parse_message(raw.bytes);
+            echo_err.clear();
+            echo_ok = obs.message.parse_error.empty() && validate_response_echo(qmsg, obs.message, &echo_err);
+        } else {
+            echo_ok = false;
+        }
     }
-    obs.ok = raw.ok && obs.message.parse_error.empty();
-    if (!obs.message.parse_error.empty()) obs.error = obs.message.parse_error;
+
+    obs.ok = raw.ok && obs.message.parse_error.empty() && echo_ok;
+    if (!raw.ok) {
+        obs.error = raw.error;
+    } else if (!obs.message.parse_error.empty()) {
+        obs.error = obs.message.parse_error;
+    } else if (!echo_ok) {
+        obs.error = echo_err;
+    }
     return obs;
 }
 

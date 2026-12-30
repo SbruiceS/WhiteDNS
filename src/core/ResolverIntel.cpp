@@ -37,6 +37,65 @@ bool has_prefix(const std::string& s, const char* p) {
     return s.size() >= std::char_traits<char>::length(p) && s.compare(0, std::char_traits<char>::length(p), p) == 0;
 }
 
+std::string to_lower_copy(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+    return s;
+}
+
+std::string trim_copy(const std::string& s) {
+    size_t start = 0;
+    while (start < s.size() && std::isspace(static_cast<unsigned char>(s[start]))) ++start;
+    size_t end = s.size();
+    while (end > start && std::isspace(static_cast<unsigned char>(s[end - 1]))) --end;
+    return s.substr(start, end - start);
+}
+
+std::string strip_trailing_dot_lower(std::string s) {
+    while (!s.empty() && s.back() == '.') s.pop_back();
+    return to_lower_copy(std::move(s));
+}
+
+std::string summarize_dmarc_bis(const Observation& dmarc) {
+    std::string record;
+    for (const auto& r : dmarc.message.answers) {
+        std::string lower = to_lower_copy(trim_copy(r.value));
+        if (has_prefix(lower, "v=dmarc1")) {
+            record = r.value;
+            break;
+        }
+        if (record.empty() && !r.value.empty()) record = r.value;
+    }
+    if (record.empty()) return "missing (no v=DMARC1 TXT record)";
+
+    std::string p_val, rua_val, adkim_val, aspf_val;
+    std::istringstream iss(record);
+    std::string part;
+    while (std::getline(iss, part, ';')) {
+        part = trim_copy(part);
+        auto eq = part.find('=');
+        if (eq == std::string::npos) continue;
+        std::string key = to_lower_copy(trim_copy(part.substr(0, eq)));
+        std::string val = trim_copy(part.substr(eq + 1));
+        if (key == "p") p_val = to_lower_copy(val);
+        else if (key == "rua") rua_val = val;
+        else if (key == "adkim") adkim_val = to_lower_copy(val);
+        else if (key == "aspf") aspf_val = to_lower_copy(val);
+    }
+
+    std::string enforcement = "unknown";
+    if (p_val == "none") enforcement = "monitoring-only";
+    else if (p_val == "quarantine" || p_val == "reject") enforcement = "enforced";
+
+    std::ostringstream o;
+    o << "p=" << (p_val.empty() ? "(missing)" : p_val) << " (" << enforcement << ")"
+      << " rua=" << (rua_val.empty() ? "missing" : "present")
+      << " adkim=" << (adkim_val.empty() ? "default(r)" : adkim_val)
+      << " aspf=" << (aspf_val.empty() ? "default(r)" : aspf_val);
+    return o.str();
+}
+
 } // namespace
 
 ResolverIntelReport run_resolver_intel(const std::string& qname, const std::string& resolver) {
@@ -140,7 +199,56 @@ ResolverIntelReport run_resolver_intel(const std::string& qname, const std::stri
         "resolver=" + report.resolver + " RA=" + (a.message.flags.ra ? "yes" : "no") +
             " — disagreement with another resolver is OBSERVATION, not poisoning");
 
-    report.models = 16;
+    auto mta_sts = engine.query("_mta-sts." + qname, DNS_TYPE_TXT, report.resolver);
+    auto tls_rpt = engine.query("_smtp._tls." + qname, DNS_TYPE_TXT, report.resolver);
+    auto bimi = engine.query("default._bimi." + qname, DNS_TYPE_TXT, report.resolver);
+    // Use a dedicated engine so the DO=1 probe bypasses the earlier non-DO A cache entry.
+    ResolverEngine edns_engine;
+    auto a_edns = edns_engine.query(qname, DNS_TYPE_A, report.resolver, TransportKind::Udp, true);
+
+    add("MtaStsPolicy", "RFC 8461", "SANS SMTP transport security",
+        "_mta-sts TXT", join_vals(mta_sts));
+    add("TlsRptPolicy", "RFC 8460", "SANS SMTP TLS failure reporting",
+        "_smtp._tls TXT", join_vals(tls_rpt));
+    add("BimiPolicy", "BIMI", "SANS email brand authenticity",
+        "default._bimi TXT", join_vals(bimi));
+    add("DmarcBisCheck", "RFC 9989-9991", "SANS email authentication enforcement",
+        "_dmarc tag posture", summarize_dmarc_bis(dmarc));
+    add("EdnsAndEde", "RFC 6891 / RFC 8914", "SANS EDNS capability & extended error diagnostics",
+        "A query with DO=1", [&] {
+            if (!a_edns.ok) {
+                return std::string("error=") + (a_edns.error.empty() ? "query-failed" : a_edns.error);
+            }
+            if (!a_edns.message.has_edns) {
+                return std::string("edns=absent");
+            }
+            std::ostringstream o;
+            o << "payload=" << a_edns.message.edns_udp_payload
+              << " DO=" << (a_edns.message.dnssec_ok ? "1" : "0")
+              << " cookie=" << (a_edns.message.has_cookie ? "yes" : "no");
+            if (a_edns.message.ede.present) {
+                const std::string text = a_edns.message.ede.extra_text.empty()
+                                             ? std::string(ede_code_name(a_edns.message.ede.info_code))
+                                             : a_edns.message.ede.extra_text;
+                o << " ede=" << a_edns.message.ede.info_code << " (" << text << ")";
+            } else {
+                o << " ede=none";
+            }
+            return o.str();
+        }());
+    add("QnameMinProbe", "RFC 9156", "SANS resolver privacy / QNAME minimization",
+        "qnamemintest.internet.nl TXT", [&] {
+            if (strip_trailing_dot_lower(qname) == "qnamemintest.internet.nl") {
+                auto qmin = engine.query("qnamemintest.internet.nl", DNS_TYPE_TXT, report.resolver);
+                if (!qmin.ok) {
+                    return std::string("error=") + (qmin.error.empty() ? "query-failed" : qmin.error);
+                }
+                return join_vals(qmin);
+            }
+            return std::string("not-probed (opt-in: whitedns intel qnamemintest.internet.nl)");
+        }());
+
+    report.models = static_cast<int>(report.facts.size());
     return report;
 }
 

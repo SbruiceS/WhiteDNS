@@ -12,6 +12,7 @@
 #include "whitedns/core/DnssecPath.h"
 #include "whitedns/core/FaultReport.h"
 #include "whitedns/core/GraphIntel.h"
+#include "whitedns/core/LiveRuntime.h"
 #include "whitedns/core/OdohLeakModels.h"
 #include "whitedns/core/PoisonClassifier.h"
 #include "whitedns/core/PoisonProof.h"
