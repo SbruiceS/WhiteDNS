@@ -285,6 +285,15 @@ pub fn show_graph_canvas(
         *agg.entry((e.src, e.dst, e.edge_type.as_str())).or_default() += 1;
     }
 
+    // Track fan index per unordered node pair so multi-relations separate cleanly
+    let mut pair_totals: BTreeMap<(usize, usize), usize> = BTreeMap::new();
+    for &(src, dst, _) in agg.keys() {
+        if src != dst {
+            *pair_totals.entry((src.min(dst), src.max(dst))).or_default() += 1;
+        }
+    }
+    let mut pair_seen: BTreeMap<(usize, usize), usize> = BTreeMap::new();
+
     // Draw edges
     for (&(src, dst, etype), &count) in &agg {
         if src == dst {
@@ -329,10 +338,16 @@ pub fn show_graph_canvas(
             (1.0 + (count as f32 - 1.0) * 0.15).min(2.2)
         };
 
-        // Curve offset slightly separates reverse edges and parallel edge types
+        // Curve offset fans parallel and bidirectional edges symmetrically
+        let key_pair = (src.min(dst), src.max(dst));
+        let total_here = pair_totals.get(&key_pair).copied().unwrap_or(1);
+        let idx_here = *pair_seen.entry(key_pair).or_default();
+        *pair_seen.entry(key_pair).or_default() += 1;
         let curve_bias = if canvas.curved_edges {
-            let hash = (etype.bytes().fold(0usize, |a, b| a.wrapping_add(b as usize)) % 5) as f32 - 2.0;
-            perp * ((10.0 + hash * 6.0) * canvas.zoom.clamp(0.5, 1.4))
+            let slot = idx_here as f32 - (total_here as f32 - 1.0) * 0.5;
+            let base = if total_here == 1 { 8.0 } else { slot * 20.0 };
+            let sign = if src < dst { 1.0 } else { -1.0 };
+            perp * (base * sign * canvas.zoom.clamp(0.55, 1.4))
         } else {
             Vec2::ZERO
         };
@@ -506,15 +521,13 @@ pub fn show_graph_canvas(
     painter.rect_stroke(hud_rect, Rounding::same(4.0), Stroke::new(1.0, palette.border));
     painter.galley(hud_pos, hud_galley, palette.muted);
 
-    // Subtle hint bottom-right
+    // Subtle hint bottom-right (only when there is ample horizontal room so it never overlaps HUD)
     let hint = "drag: pan/move  scroll: zoom  shift+click: path  dbl-click: unpin  F: fit";
-    painter.text(
-        Pos2::new(rect.right() - 12.0, rect.bottom() - 14.0),
-        Align2::RIGHT_CENTER,
-        hint,
-        FontId::monospace(10.5),
-        palette.muted,
-    );
+    let hint_galley = painter.layout_no_wrap(hint.to_string(), FontId::monospace(10.5), palette.muted);
+    if rect.width() > hud_rect.width() + hint_galley.size().x + 48.0 {
+        let hint_pos = Pos2::new(rect.right() - hint_galley.size().x - 12.0, rect.bottom() - 21.0);
+        painter.galley(hint_pos, hint_galley, palette.muted);
+    }
 
     actions
 }

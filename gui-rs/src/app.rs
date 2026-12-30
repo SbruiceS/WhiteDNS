@@ -459,7 +459,7 @@ impl WhiteDnsGuiApp {
 
     fn draw_top_bar(&mut self, ctx: &egui::Context, palette: &Palette) {
         egui::TopBottomPanel::top("top_bar")
-            .exact_height(42.0)
+            .min_height(42.0)
             .frame(
                 egui::Frame::none()
                     .fill(palette.panel_bg)
@@ -1170,6 +1170,7 @@ impl WhiteDnsGuiApp {
             .map(|n| n.key.as_str())
             .unwrap_or("(none)");
         egui::ComboBox::from_label("Source")
+            .width(190.0)
             .selected_text(src_label)
             .show_ui(ui, |ui| {
                 for n in &self.doc.nodes {
@@ -1183,6 +1184,7 @@ impl WhiteDnsGuiApp {
             .map(|n| n.key.as_str())
             .unwrap_or("(none)");
         egui::ComboBox::from_label("Target")
+            .width(190.0)
             .selected_text(dst_label)
             .show_ui(ui, |ui| {
                 for n in &self.doc.nodes {
@@ -1336,7 +1338,7 @@ impl WhiteDnsGuiApp {
             }
         };
 
-        egui::ScrollArea::vertical().id_salt("nodes_scroll").show(ui, |ui| {
+        egui::ScrollArea::both().id_salt("nodes_scroll").show(ui, |ui| {
             egui::Grid::new("nodes_table")
                 .striped(true)
                 .min_col_width(56.0)
@@ -1390,7 +1392,7 @@ impl WhiteDnsGuiApp {
 
     fn draw_edges_table(&self, ui: &mut egui::Ui, palette: &Palette) {
         let q = self.edge_search.trim().to_lowercase();
-        egui::ScrollArea::vertical().id_salt("edges_scroll").show(ui, |ui| {
+        egui::ScrollArea::both().id_salt("edges_scroll").show(ui, |ui| {
             egui::Grid::new("edges_table")
                 .striped(true)
                 .spacing([12.0, 4.0])
