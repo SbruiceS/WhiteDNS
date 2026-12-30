@@ -94,6 +94,10 @@ bool would_block_error() {
 }
 
 bool wait_for_socket(socket_t sock, bool write, std::chrono::milliseconds timeout) {
+#ifndef _WIN32
+    if (sock >= FD_SETSIZE) return false;
+#endif
+    if (timeout.count() <= 0) return false;
     fd_set fds;
     FD_ZERO(&fds);
     FD_SET(sock, &fds);
@@ -489,6 +493,12 @@ std::vector<uint8_t> query_tcp(const std::string& server,
         if (sock == invalid_socket_value) continue;
         set_nonblocking(sock, true);
 
+        const auto deadline = std::chrono::steady_clock::now() + timeout;
+        auto remaining_ms = [&]() -> std::chrono::milliseconds {
+            auto rem = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+            return rem.count() > 0 ? rem : std::chrono::milliseconds(0);
+        };
+
         int result = connect(sock, addr->ai_addr, static_cast<int>(addr->ai_addrlen));
         if (result != 0 && !would_block_error()) {
             last_error = socket_error_message("connect failed");
@@ -496,7 +506,7 @@ std::vector<uint8_t> query_tcp(const std::string& server,
             continue;
         }
 
-        if (result != 0 && !wait_for_socket(sock, true, timeout)) {
+        if (result != 0 && !wait_for_socket(sock, true, remaining_ms())) {
             last_error = "TCP query timed out";
             close_socket(sock);
             continue;
@@ -520,10 +530,11 @@ std::vector<uint8_t> query_tcp(const std::string& server,
 
         size_t sent_total = 0;
         while (sent_total < framed.size()) {
-            if (!wait_for_socket(sock, true, timeout)) break;
+            auto rem = remaining_ms();
+            if (rem.count() <= 0 || !wait_for_socket(sock, true, rem)) break;
             int sent = send(sock, reinterpret_cast<const char*>(framed.data() + sent_total), static_cast<int>(framed.size() - sent_total), 0);
             if (sent <= 0) {
-                if (would_block_error()) continue;
+                if (sent < 0 && would_block_error()) continue;
                 break;
             }
             sent_total += static_cast<size_t>(sent);
@@ -532,16 +543,17 @@ std::vector<uint8_t> query_tcp(const std::string& server,
         std::array<uint8_t, 2> length_buf{};
         size_t length_read = 0;
         while (length_read < length_buf.size()) {
-            if (!wait_for_socket(sock, false, timeout)) break;
+            auto rem = remaining_ms();
+            if (rem.count() <= 0 || !wait_for_socket(sock, false, rem)) break;
             int received = recv(sock, reinterpret_cast<char*>(length_buf.data() + length_read), static_cast<int>(length_buf.size() - length_read), 0);
             if (received <= 0) {
-                if (would_block_error()) continue;
+                if (received < 0 && would_block_error()) continue;
                 break;
             }
             length_read += static_cast<size_t>(received);
         }
         if (length_read != length_buf.size()) {
-            last_error = socket_error_message("TCP response length read failed");
+            last_error = "TCP response length read failed or timed out";
             close_socket(sock);
             continue;
         }
@@ -550,10 +562,11 @@ std::vector<uint8_t> query_tcp(const std::string& server,
         std::vector<uint8_t> response(response_len);
         size_t read_total = 0;
         while (read_total < response_len) {
-            if (!wait_for_socket(sock, false, timeout)) break;
+            auto rem = remaining_ms();
+            if (rem.count() <= 0 || !wait_for_socket(sock, false, rem)) break;
             int chunk = recv(sock, reinterpret_cast<char*>(response.data() + read_total), static_cast<int>(response_len - read_total), 0);
             if (chunk <= 0) {
-                if (would_block_error()) continue;
+                if (chunk < 0 && would_block_error()) continue;
                 break;
             }
             read_total += static_cast<size_t>(chunk);

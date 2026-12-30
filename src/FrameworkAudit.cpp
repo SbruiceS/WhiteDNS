@@ -1047,7 +1047,8 @@ FrameworkAuditReport run_framework_audit(const std::string& domain,
     {
         std::string axfr_target = ns.empty() ? servers.front() : *ns.begin();
         if (!axfr_target.empty() && axfr_target.back() == '.') axfr_target.pop_back();
-        DnsResponse axfr = client.query(domain, axfr_target, DNS_TYPE_AXFR);
+        DnsClient axfr_client(std::chrono::milliseconds(1500));
+    DnsResponse axfr = axfr_client.query(domain, axfr_target, DNS_TYPE_AXFR);
         report.queries.push_back(axfr);
         bool leaked = !axfr.error && axfr.rcode == 0 && !axfr.answers.empty();
         bool refused = axfr.rcode == 5 || axfr.rcode == 9 || axfr.rcode == 4;
@@ -1196,7 +1197,8 @@ FrameworkAuditReport run_framework_audit(const std::string& domain,
             if (cached) {
                 resp = *cached;
             } else {
-                resp = client.query(domain, host, DNS_TYPE_AXFR);
+                DnsClient axfr_client(std::chrono::milliseconds(1500));
+                resp = axfr_client.query(domain, host, DNS_TYPE_AXFR);
                 report.queries.push_back(resp);
             }
             checked_ns++;
