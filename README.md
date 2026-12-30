@@ -154,6 +154,56 @@ Poison is confirmed only when DNSSEC contradiction, disjoint resolver answers, a
 
 [docs/CLI.md](docs/CLI.md) · [docs/ENGINE_STATUS.md](docs/ENGINE_STATUS.md) · [docs/MONITORING.md](docs/MONITORING.md) · [docs/GRAPH_INTELLIGENCE.md](docs/GRAPH_INTELLIGENCE.md) · [docs/ACP.md](docs/ACP.md)
 
+## Docker & Containerlab Lab (Nokia SR Linux)
+
+WhiteDNS ships an isolated, ready-to-run lab using **Containerlab** (`ghcr.io/srl-labs/clab:latest`) and **Nokia SR Linux** (`ghcr.io/nokia/srlinux:25.3.3`, license-less free image), plus authoritative (`BIND 9`), recursive (`Unbound`), and deliberately conflicting (`CoreDNS`) DNS nodes for safe offline testing.
+
+> For security reasons, `git clone` / downloading a ZIP cannot execute Docker automatically. Run **one command** below and Docker will automatically download both Containerlab and Nokia SR Linux (reusing cached local images if already pulled).
+
+### One-command quickstart
+
+```bash
+# Auto-pull Containerlab + Nokia SR Linux + DNS nodes and start isolated Compose stack
+docker compose up -d
+
+# Or pull images only:
+docker compose pull
+
+# Or use the helper script (Linux/WSL2):
+./labs/bootstrap.sh up       # up | pull | clab | down
+```
+
+Windows PowerShell:
+
+```powershell
+.\labs\bootstrap.ps1 up      # up | pull | clab | down
+```
+
+To deploy the isolated Containerlab topology directly:
+
+```bash
+docker exec -it wd-containerlab containerlab deploy -t /workspace/labs/whitedns-srlinux.clab.yml
+```
+
+### Multi-lab isolation (safe alongside Nexyora or other labs)
+
+All names, subnets, and loopback-only ports are isolated from existing stacks (such as Nexyora's `172.31.240–242.0/24`, `clab-nexyora-*`, and ports `5432/6379/4222/8222/8080`):
+
+| Setting | WhiteDNS Lab |
+|---|---|
+| Compose project | `whitedns-lab` (`whitedns-lab-net`, `172.31.251.0/24`) |
+| Containerlab topology | `whitedns-dns-range`, prefix `wdlab` (`whitedns-clab-mgmt`, `172.31.250.0/24`) |
+| Container names | `wd-containerlab`, `wd-srlinux`, `wd-auth-dns`, `wd-resolver-dns`, `wd-rogue-dns`, `wd-cli` |
+| Host ports (`127.0.0.1` only) | Auth DNS `15353`, Resolver DNS `15354`, Rogue DNS `15355`, SR Linux HTTP `18080` / HTTPS `18443` / gNMI `15740` |
+
+Override defaults (e.g., to switch `SRLINUX_IMAGE` to `ghcr.io/nokia/srlinux:latest`) by copying [.env.example](.env.example) to `.env`.
+
+Example resolver-disagreement test against the isolated lab:
+
+```bash
+docker exec wd-cli whitedns resolve whitedns.lab -S 172.31.251.20,172.31.251.30,172.31.251.40
+```
+
 ## License
 
 See [LICENSE](LICENSE).

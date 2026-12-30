@@ -1,0 +1,142 @@
+# WhiteDNS Isolated Docker + Containerlab + Nokia SR Linux Lab
+#
+# Auto-downloads both Containerlab (ghcr.io/srl-labs/clab) and Nokia SR Linux
+# (ghcr.io/nokia/srlinux) when anyone runs:
+#   docker compose up -d        (or: docker compose pull)
+#
+# Strictly isolated from Nexyora or other local labs:
+#   - Project name:   whitedns-lab
+#   - Container names: wd-*   (Containerlab topology prefix: wdlab-*)
+#   - Docker network: whitedns-lab-net  (172.31.251.0/24)
+#   - Clab mgmt net:  whitedns-clab-mgmt (172.31.250.0/24)
+#   - Host ports:     127.0.0.1:15353-15355 (DNS), 18080/18443/15740 (SR Linux)
+#   (Nexyora uses 172.31.240-242.0/24, clab-nexyora-*, and ports 5432/6379/4222/8222/8080.)
+#
+# Optional overrides: copy .env.example to .env and adjust image tags or ports.
+
+name: whitedns-lab
+
+services:
+  # 1. Containerlab (Docker-outside-of-Docker) — auto-pulled on first run
+  containerlab:
+    image: ${CLAB_IMAGE:-ghcr.io/srl-labs/clab:latest}
+    pull_policy: missing
+    container_name: wd-containerlab
+    hostname: wd-containerlab
+    restart: "no"
+    privileged: true
+    network_mode: host
+    pid: host
+    working_dir: /workspace
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /var/run/netns:/var/run/netns
+      - /etc/hosts:/etc/hosts
+      - /var/lib/docker/containers:/var/lib/docker/containers
+      - ./:/workspace
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["exec sleep infinity"]
+    stdin_open: true
+    tty: true
+
+  # 2. Nokia SR Linux (license-less free container) — auto-pulled on first run
+  # Default tag 25.3.3 reuses an existing cached copy if present; override via SRLINUX_IMAGE.
+  srlinux:
+    image: ${SRLINUX_IMAGE:-ghcr.io/nokia/srlinux:25.3.3}
+    pull_policy: missing
+    container_name: wd-srlinux
+    hostname: wd-srlinux
+    restart: "no"
+    privileged: true
+    user: "0:0"
+    stdin_open: true
+    tty: true
+    command: ["sudo", "bash", "/opt/srlinux/bin/sr_linux"]
+    ports:
+      - "127.0.0.1:${WD_SRL_HTTP_PORT:-18080}:80"
+      - "127.0.0.1:${WD_SRL_HTTPS_PORT:-18443}:443"
+      - "127.0.0.1:${WD_SRL_GNMI_PORT:-15740}:57400"
+    networks:
+      whitedns_lab:
+        ipv4_address: 172.31.251.10
+
+  # 3. Authoritative lab DNS (BIND 9) serving RFC 5737 test zone whitedns.lab
+  auth-dns:
+    image: ${BIND9_IMAGE:-internetsystemsconsortium/bind9:9.20}
+    pull_policy: missing
+    container_name: wd-auth-dns
+    hostname: wd-auth-dns
+    restart: "no"
+    ports:
+      - "127.0.0.1:${WD_AUTH_DNS_PORT:-15353}:53/udp"
+      - "127.0.0.1:${WD_AUTH_DNS_PORT:-15353}:53/tcp"
+    volumes:
+      - ./labs/configs/bind9/named.conf:/etc/bind/named.conf:ro
+      - ./labs/configs/bind9/db.whitedns.lab:/etc/bind/db.whitedns.lab:ro
+    networks:
+      whitedns_lab:
+        ipv4_address: 172.31.251.20
+
+  # 4. Validating recursive resolver (Unbound) forwarding whitedns.lab -> auth-dns
+  resolver-dns:
+    image: ${UNBOUND_IMAGE:-mvance/unbound:1.22.0}
+    pull_policy: missing
+    container_name: wd-resolver-dns
+    hostname: wd-resolver-dns
+    restart: "no"
+    depends_on:
+      - auth-dns
+    ports:
+      - "127.0.0.1:${WD_RESOLVER_DNS_PORT:-15354}:53/udp"
+      - "127.0.0.1:${WD_RESOLVER_DNS_PORT:-15354}:53/tcp"
+    volumes:
+      - ./labs/configs/unbound/unbound.conf:/opt/unbound/etc/unbound/unbound.conf:ro
+    networks:
+      whitedns_lab:
+        ipv4_address: 172.31.251.30
+
+  # 5. Rogue / conflicting DNS responder (CoreDNS) for poison-gate disagreement tests
+  rogue-dns:
+    image: ${COREDNS_IMAGE:-coredns/coredns:latest}
+    pull_policy: missing
+    container_name: wd-rogue-dns
+    hostname: wd-rogue-dns
+    restart: "no"
+    command: ["-conf", "/etc/coredns/Corefile"]
+    ports:
+      - "127.0.0.1:${WD_ROGUE_DNS_PORT:-15355}:53/udp"
+      - "127.0.0.1:${WD_ROGUE_DNS_PORT:-15355}:53/tcp"
+    volumes:
+      - ./labs/configs/coredns/Corefile:/etc/coredns/Corefile:ro
+    networks:
+      whitedns_lab:
+        ipv4_address: 172.31.251.40
+
+  # 6. WhiteDNS CLI runner container built from the repository Dockerfile
+  whitedns:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: whitedns-cli:local
+    container_name: wd-cli
+    hostname: wd-cli
+    restart: "no"
+    depends_on:
+      - auth-dns
+      - resolver-dns
+      - rogue-dns
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["sleep infinity"]
+    volumes:
+      - ./labs/artifacts:/artifacts
+    networks:
+      whitedns_lab:
+        ipv4_address: 172.31.251.50
+
+networks:
+  whitedns_lab:
+    name: whitedns-lab-net
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.31.251.0/24

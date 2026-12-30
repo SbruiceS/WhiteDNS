@@ -1,0 +1,96 @@
+name: lab-ci
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docker-compose.yml"
+      - ".env.example"
+      - "labs/**"
+      - ".github/workflows/lab-ci.yml"
+  pull_request:
+    paths:
+      - "docker-compose.yml"
+      - ".env.example"
+      - "labs/**"
+      - ".github/workflows/lab-ci.yml"
+  workflow_dispatch:
+    inputs:
+      pull_images:
+        description: "Verify pulling Containerlab and Nokia SR Linux images"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  validate-lab-configs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Validate docker-compose.yml schema
+        run: docker compose -f docker-compose.yml config --quiet
+
+      - name: Validate Containerlab YAML and isolation invariants
+        run: |
+          python3 - <<'PY'
+          import json, yaml, pathlib
+
+          compose = yaml.safe_load(pathlib.Path("docker-compose.yml").read_text())
+          clab = yaml.safe_load(pathlib.Path("labs/whitedns-srlinux.clab.yml").read_text())
+
+          assert compose["name"] == "whitedns-lab", f"unexpected compose name: {compose['name']}"
+          services = compose["services"]
+          assert "containerlab" in services, "containerlab service missing"
+          assert "srlinux" in services, "srlinux service missing"
+          assert "ghcr.io/srl-labs/clab" in services["containerlab"]["image"]
+          assert "ghcr.io/nokia/srlinux" in services["srlinux"]["image"]
+
+          assert clab["name"] == "whitedns-dns-range"
+          assert clab["prefix"] == "wdlab"
+          assert clab["mgmt"]["network"] == "whitedns-clab-mgmt"
+          assert clab["mgmt"]["ipv4-subnet"] == "172.31.250.0/24"
+          assert clab["mgmt"]["external-access"] is False
+
+          # Check parsed values (not comments) for zero collision with Nexyora
+          parsed_blob = json.dumps({"compose": compose, "clab": clab})
+          for forbidden in ["172.31.240.", "172.31.241.", "172.31.242.", "clab-nexyora", "nexyora-routing", "nexyora-enterprise"]:
+              assert forbidden not in parsed_blob, f"Collision risk found: {forbidden}"
+
+          # Confirm referenced bind files exist for both Compose and Containerlab
+          for svc, cfg in services.items():
+              for vol in cfg.get("volumes", []):
+                  src = vol.split(":")[0]
+                  if src.startswith("./") and src not in ("./", "./labs/artifacts"):
+                      full = pathlib.Path(src)
+                      assert full.exists(), f"Missing compose bind for {svc}: {full}"
+
+          for node, cfg in clab["topology"]["nodes"].items():
+              for bind in cfg.get("binds", []):
+                  host_path = bind.split(":")[0]
+                  full = pathlib.Path("labs") / host_path
+                  assert full.exists(), f"Missing clab bind for {node}: {full}"
+
+          # Confirm unique container names and no host port overlap with Nexyora (5432,6379,4222,8222,8080)
+          forbidden_ports = {"5432", "6379", "4222", "8222", "8080"}
+          seen_names = set()
+          for svc, cfg in services.items():
+              cname = cfg.get("container_name")
+              assert cname and cname not in seen_names, f"Duplicate/missing container_name: {cname}"
+              seen_names.add(cname)
+              for p in cfg.get("ports", []):
+                  parts = str(p).split(":")
+                  host_port = parts[1] if len(parts) == 3 else parts[0]
+                  host_port = host_port.split("-")[0].replace("${", "").split(":-")[-1].rstrip("}")
+                  assert host_port not in forbidden_ports, f"Host port collision on {svc}: {p}"
+
+          print("OK: docker-compose.yml and labs/whitedns-srlinux.clab.yml passed all checks.")
+          PY
+
+      - name: Verify GHCR images are publicly pullable (manual dispatch)
+        if: github.event_name == 'workflow_dispatch' && inputs.pull_images
+        run: |
+          docker manifest inspect ghcr.io/srl-labs/clab:latest >/dev/null
+          docker manifest inspect ghcr.io/nokia/srlinux:25.3.3 >/dev/null
+          echo "OK: Both Containerlab and Nokia SR Linux manifests are reachable."

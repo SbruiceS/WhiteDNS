@@ -3,3 +3,7 @@ build/
 build-msvc/
 test-results/
 gui-rs/target/
+.env
+labs/artifacts/
+labs/clab-*/
+labs/wdlab-*/
