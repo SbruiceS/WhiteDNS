@@ -3,6 +3,7 @@
 
 #include "whitedns/DnsTypes.h"
 #include "whitedns/IanaDns.h"
+#include "whitedns/core/DnsMath.h"
 #include "whitedns/core/DnssecPath.h"
 #include "whitedns/core/ResolverEngine.h"
 
@@ -14,11 +15,15 @@
 namespace whitedns {
 namespace core {
 
-PoisonReport run_poison_classifier(const std::string& qname, const std::vector<std::string>& resolvers_in) {
+PoisonReport run_poison_classifier(const std::string& qname,
+                                   const std::vector<std::string>& resolvers_in,
+                                   const std::vector<std::string>& authorized_sinkhole_ips) {
     PoisonReport report;
     report.qname = qname;
     report.resolvers = resolvers_in;
     if (report.resolvers.empty()) report.resolvers = {"8.8.8.8", "1.1.1.1", "9.9.9.9"};
+
+    std::set<std::string> sinkholes(authorized_sinkhole_ips.begin(), authorized_sinkhole_ips.end());
 
     ResolverEngine engine;
     std::vector<std::set<std::string>> sets;
@@ -52,18 +57,33 @@ PoisonReport run_poison_classifier(const std::string& qname, const std::vector<s
 
     bool any_empty = false;
     bool any_overlap = false;
+    double min_slash24_j = 1.0;
+    bool compared_pairs = false;
     for (size_t i = 0; i < sets.size(); ++i) {
         if (sets[i].empty()) any_empty = true;
+        for (const auto& ip : sets[i]) {
+            if (!sinkholes.empty() && sinkholes.count(ip)) report.sinkhole_match = true;
+        }
         for (size_t j = i + 1; j < sets.size(); ++j) {
-            for (const auto& ip : sets[i])
-                if (sets[j].count(ip)) any_overlap = true;
+            compared_pairs = true;
+            std::vector<std::string> va(sets[i].begin(), sets[i].end());
+            std::vector<std::string> vb(sets[j].begin(), sets[j].end());
+            if (jaccard_similarity(va, vb) > 0.0) any_overlap = true;
+            double j24 = slash24_jaccard(va, vb);
+            if (j24 < min_slash24_j) min_slash24_j = j24;
             if (sets[i] != sets[j]) report.sets_agree = false;
         }
     }
     if (sets.size() == 1) report.sets_agree = true;
+    report.slash24_overlap = compared_pairs ? min_slash24_j : 1.0;
 
     auto path = run_dnssec_path(qname, report.resolvers.front());
     report.dnssec_match = path.ds_matches_key;
+
+    if (report.sinkhole_match) {
+        add("POISON-06", "OBSERVATION", "Authorized RPZ/sinkhole match",
+            "At least one resolver returned an authorized sinkhole IP. Treated as expected policy override, not poisoning.");
+    }
 
     if (report.sets_agree) {
         add("POISON-01", "OBSERVATION", "Multi-resolver A sets",
@@ -73,9 +93,16 @@ PoisonReport run_poison_classifier(const std::string& qname, const std::vector<s
         add("POISON-01", "OBSERVATION", "Multi-resolver A sets",
             "Sets differ but intersect. Typical anycast. Not poisoning.");
         report.verdict = "observe";
+    } else if (report.slash24_overlap > 0.0) {
+        report.cdn_geo_steering_likely = true;
+        add("POISON-01", "OBSERVATION", "Multi-resolver A sets (/24 locality)",
+            "Exact A IPs differ but share IPv4 /24 prefixes (slash24_overlap=" +
+                std::to_string(report.slash24_overlap) +
+                "). Likely CDN geo-steering/anycast, not disjoint poisoning.");
+        report.verdict = "observe";
     } else {
         add("POISON-01", "ANOMALY", "Multi-resolver A sets",
-            "Disjoint A sets. Anycast or split view is still the default explanation.");
+            "Disjoint A sets and disjoint /24 prefixes. Anycast or split view is still the default explanation.");
         report.verdict = "anomaly";
     }
 
@@ -140,8 +167,8 @@ PoisonReport run_poison_classifier(const std::string& qname, const std::vector<s
             if (!hit) rec_vs_aa = true;
         }
     }
-    report.gate_aa = aa_internal_disagree || rec_vs_aa;
-    report.gate_resolver = !report.sets_agree && !any_overlap;
+    report.gate_aa = (aa_internal_disagree || rec_vs_aa) && !report.sinkhole_match;
+    report.gate_resolver = !report.sets_agree && !any_overlap && !report.cdn_geo_steering_likely && !report.sinkhole_match;
 
     if (aa_ok == 0)
         add("POISON-03", "INCONCLUSIVE", "Authoritative AA",
@@ -159,15 +186,18 @@ PoisonReport run_poison_classifier(const std::string& qname, const std::vector<s
         if (report.verdict == "none") report.verdict = "anomaly";
     }
 
-    const bool all_gates = report.gate_dnssec && report.gate_resolver && report.gate_aa;
+    const bool all_gates = report.gate_dnssec && report.gate_resolver && report.gate_aa && !report.sinkhole_match;
     add("POISON-05", all_gates ? "CONFIRMED_BY_VALIDATION" : "OBSERVATION",
         "Promotion gate",
         std::string("dnssec_contradiction=") + (report.gate_dnssec ? "yes" : "no") +
             " resolver_disjoint=" + (report.gate_resolver ? "yes" : "no") +
             " aa_disagree=" + (report.gate_aa ? "yes" : "no") +
+            " sinkhole=" + (report.sinkhole_match ? "yes" : "no") +
             (all_gates ? " → CONFIRMED" : " → not confirmed"));
 
     if (all_gates) report.verdict = "confirmed";
+    else if (report.sinkhole_match && report.verdict == "anomaly")
+        report.verdict = "observe";
     else if (report.verdict == "anomaly")
         report.verdict = "not-confirmed";
     return report;
@@ -180,7 +210,10 @@ void print_poison_classifier(const PoisonReport& report) {
     for (const auto& line : report.aa_sets) std::cout << "  " << line << "\n";
     std::cout << "gates: dnssec=" << (report.gate_dnssec ? "1" : "0")
               << " resolver=" << (report.gate_resolver ? "1" : "0")
-              << " aa=" << (report.gate_aa ? "1" : "0") << "\n";
+              << " aa=" << (report.gate_aa ? "1" : "0")
+              << " slash24_overlap=" << report.slash24_overlap
+              << " cdn_geo=" << (report.cdn_geo_steering_likely ? "1" : "0")
+              << " sinkhole=" << (report.sinkhole_match ? "1" : "0") << "\n";
     std::cout << "------------------------------------------------------------\n";
     for (const auto& f : report.findings) {
         std::cout << "[" << f.klass << "] " << f.id << "  " << f.title << "\n";

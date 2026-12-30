@@ -162,8 +162,12 @@ DnssecChainResult validate_ds_dnskey_chain(const std::string& domain,
 
 #ifdef WHITEDNS_HAVE_OPENSSL
 #include <openssl/bn.h>
-#include <openssl/rsa.h>
 #include <openssl/core_names.h>
+#if OPENSSL_VERSION_NUMBER >= 0x30000000L
+#include <openssl/param_build.h>
+#else
+#include <openssl/rsa.h>
+#endif
 #endif
 
 int verify_dnskey_rrsig(const std::string& owner,
@@ -271,14 +275,44 @@ int verify_rrsig_over(const std::string& owner,
             if (off + elen < pklen) {
                 BIGNUM* e = BN_bin2bn(pk + off, static_cast<int>(elen), nullptr);
                 BIGNUM* n = BN_bin2bn(pk + off + elen, static_cast<int>(pklen - off - elen), nullptr);
+#if OPENSSL_VERSION_NUMBER >= 0x30000000L
+                if (e && n) {
+                    OSSL_PARAM_BLD* bld = OSSL_PARAM_BLD_new();
+                    if (bld &&
+                        OSSL_PARAM_BLD_push_BN(bld, OSSL_PKEY_PARAM_RSA_N, n) == 1 &&
+                        OSSL_PARAM_BLD_push_BN(bld, OSSL_PKEY_PARAM_RSA_E, e) == 1) {
+                        OSSL_PARAM* params = OSSL_PARAM_BLD_to_param(bld);
+                        if (params) {
+                            EVP_PKEY_CTX* kctx = EVP_PKEY_CTX_new_from_name(nullptr, "RSA", nullptr);
+                            if (kctx && EVP_PKEY_fromdata_init(kctx) == 1) {
+                                EVP_PKEY_fromdata(kctx, &pkey, EVP_PKEY_PUBLIC_KEY, params);
+                            }
+                            EVP_PKEY_CTX_free(kctx);
+                            OSSL_PARAM_free(params);
+                        }
+                    }
+                    OSSL_PARAM_BLD_free(bld);
+                }
+#else
                 if (e && n) pkey = EVP_PKEY_new();
                 if (pkey) {
                     RSA* rsa = RSA_new();
-                    RSA_set0_key(rsa, n, e, nullptr);
-                    EVP_PKEY_assign_RSA(pkey, rsa);
-                    n = nullptr;
-                    e = nullptr;
+                    if (rsa && RSA_set0_key(rsa, n, e, nullptr) == 1) {
+                        if (EVP_PKEY_assign_RSA(pkey, rsa) == 1) {
+                            n = nullptr;
+                            e = nullptr;
+                        } else {
+                            RSA_free(rsa);
+                            EVP_PKEY_free(pkey);
+                            pkey = nullptr;
+                        }
+                    } else {
+                        RSA_free(rsa);
+                        EVP_PKEY_free(pkey);
+                        pkey = nullptr;
+                    }
                 }
+#endif
                 BN_free(e);
                 BN_free(n);
             }

@@ -54,6 +54,7 @@ add_executable(whitedns
   src/core/StateMachine.cpp
   src/core/Store.cpp
   src/core/AgCode.cpp
+  src/core/SiemExport.cpp
 )
 
 target_include_directories(whitedns PRIVATE include)
@@ -128,6 +129,29 @@ target_include_directories(whitedns_test_wire PRIVATE include)
 add_executable(whitedns_test_graph tests/test_graph_topology.cpp src/core/GraphIntel.cpp src/core/Topology.cpp src/core/DnsMath.cpp src/core/AgCode.cpp)
 target_include_directories(whitedns_test_graph PRIVATE include)
 
+add_executable(whitedns_test_dns_math tests/test_dns_math.cpp src/core/DnsMath.cpp)
+target_include_directories(whitedns_test_dns_math PRIVATE include)
+
+add_executable(whitedns_test_research
+  tests/test_research_suite.cpp
+  src/core/SiemExport.cpp
+  src/FrameworkAudit.cpp
+  src/DnsClient.cpp
+  src/Analyzer.cpp
+  src/Dnssec.cpp
+  src/core/DohClient.cpp
+  src/core/Wire.cpp
+  src/core/Transport.cpp
+)
+target_include_directories(whitedns_test_research PRIVATE include)
+if(OpenSSL_FOUND)
+  target_link_libraries(whitedns_test_research PRIVATE OpenSSL::SSL OpenSSL::Crypto)
+  target_compile_definitions(whitedns_test_research PRIVATE WHITEDNS_HAVE_OPENSSL)
+endif()
+if(WIN32)
+  target_link_libraries(whitedns_test_research PRIVATE ws2_32 winhttp)
+endif()
+
 add_executable(whitedns_test_odoh tests/test_odoh.cpp src/core/Odoh.cpp src/core/Wire.cpp src/DnsClient.cpp)
 target_include_directories(whitedns_test_odoh PRIVATE include)
 if(OpenSSL_FOUND)
@@ -146,6 +170,8 @@ if(BUILD_TESTING)
   add_test(NAME whitedns_help COMMAND whitedns -h)
   add_test(NAME whitedns_wire COMMAND whitedns_test_wire)
   add_test(NAME whitedns_graph COMMAND whitedns_test_graph)
+  add_test(NAME whitedns_dns_math COMMAND whitedns_test_dns_math)
+  add_test(NAME whitedns_research COMMAND whitedns_test_research)
   add_test(NAME whitedns_odoh COMMAND whitedns_test_odoh)
 
   if(WHITEDNS_ENABLE_NETWORK_TESTS)

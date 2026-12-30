@@ -2,6 +2,8 @@
 
 #include "whitedns/IanaDns.h"
 
+#include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <stdexcept>
 
@@ -28,6 +30,23 @@ uint32_t read_u32(const std::vector<uint8_t>& data, size_t offset) {
     if (offset + 4 > data.size()) throw std::runtime_error("parse/short");
     return (static_cast<uint32_t>(read_u16(data, offset)) << 16) | read_u16(data, offset + 2);
 }
+
+std::string normalize_qname(std::string s) {
+    while (!s.empty() && s.back() == '.') s.pop_back();
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+    return s.empty() ? "." : s;
+}
+
+bool is_ascii_alnum(unsigned char c) {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+}
+
+constexpr uint16_t kEdnsOptionCookie = 10;
+constexpr uint16_t kEdnsOptionEde = 15;
+constexpr uint16_t kDnsTypeSvcb = 64;
+constexpr uint16_t kDnsTypeHttps = 65;
 
 } // namespace
 
@@ -59,6 +78,7 @@ std::string decode_qname(const std::vector<uint8_t>& packet, size_t& offset, int
     if (jumps > 20) throw std::runtime_error("parse/pointer-loop");
     std::string name;
     size_t cursor = offset;
+    size_t wire_len = 0;
     bool jumped = false;
     int local_jumps = jumps;
 
@@ -67,20 +87,27 @@ std::string decode_qname(const std::vector<uint8_t>& packet, size_t& offset, int
         if ((len & 0xc0) == 0xc0) {
             if (cursor + 1 >= packet.size()) throw std::runtime_error("parse/bad-pointer");
             uint16_t pointer = static_cast<uint16_t>(((len & 0x3f) << 8) | packet[cursor + 1]);
-            if (pointer >= packet.size()) throw std::runtime_error("parse/bad-pointer");
-            if (!jumped) offset = cursor + 2;
-            size_t nested = pointer;
-            std::string rest = decode_qname(packet, nested, local_jumps + 1);
-            if (!name.empty() && !rest.empty() && rest != ".") name.push_back('.');
-            name += (rest == "." ? "" : rest);
-            if (name.empty()) name = ".";
-            return name;
+            // RFC 1035: compression pointers must target prior octets (reject self & forward jumps).
+            if (pointer >= packet.size() || pointer >= cursor) {
+                throw std::runtime_error("parse/bad-pointer");
+            }
+            if (local_jumps >= 20) throw std::runtime_error("parse/pointer-loop");
+            if (!jumped) {
+                offset = cursor + 2;
+                jumped = true;
+            }
+            ++local_jumps;
+            cursor = pointer;
+            continue;
         }
         if (len == 0) {
+            if (wire_len + 1 > 255) throw std::runtime_error("parse/name-too-long");
             if (!jumped) offset = cursor + 1;
             return name.empty() ? "." : name;
         }
         if (len > 63) throw std::runtime_error("parse/bad-label");
+        wire_len += static_cast<size_t>(len) + 1;
+        if (wire_len + 1 > 255) throw std::runtime_error("parse/name-too-long");
         ++cursor;
         if (cursor + len > packet.size()) throw std::runtime_error("parse/short");
         if (!name.empty()) name.push_back('.');
@@ -114,6 +141,243 @@ std::vector<uint8_t> build_query_message(const std::string& qname,
         write_u16(packet, 0);
     }
     return packet;
+}
+
+std::vector<uint8_t> build_edns_cookie_opt(const std::vector<uint8_t>& client_cookie,
+                                           const std::vector<uint8_t>& server_cookie) {
+    if (client_cookie.size() != 8) {
+        throw std::runtime_error("edns/bad-client-cookie");
+    }
+    if (!server_cookie.empty() && (server_cookie.size() < 8 || server_cookie.size() > 32)) {
+        throw std::runtime_error("edns/bad-server-cookie");
+    }
+    std::vector<uint8_t> out;
+    out.reserve(4 + client_cookie.size() + server_cookie.size());
+    write_u16(out, kEdnsOptionCookie);
+    write_u16(out, static_cast<uint16_t>(client_cookie.size() + server_cookie.size()));
+    out.insert(out.end(), client_cookie.begin(), client_cookie.end());
+    out.insert(out.end(), server_cookie.begin(), server_cookie.end());
+    return out;
+}
+
+const char* ede_code_name(uint16_t code) {
+    switch (code) {
+        case 0: return "Other";
+        case 1: return "Unsupported DNSKEY Algorithm";
+        case 2: return "Unsupported DS Digest Type";
+        case 3: return "Stale Answer";
+        case 4: return "Forged Answer";
+        case 5: return "DNSSEC Indeterminate";
+        case 6: return "DNSSEC Bogus";
+        case 7: return "Signature Expired";
+        case 8: return "Signature Not Yet Valid";
+        case 9: return "DNSKEY Missing";
+        case 10: return "RRSIGs Missing";
+        case 11: return "No Zone Key Bit Set";
+        case 12: return "NSEC Missing";
+        case 13: return "Cached Error";
+        case 14: return "Not Ready";
+        case 15: return "Blocked";
+        case 16: return "Censored";
+        case 17: return "Filtered";
+        case 18: return "Prohibited";
+        case 19: return "Stale NXDomain Answer";
+        case 20: return "Not Authoritative";
+        case 21: return "Not Supported";
+        case 22: return "No Reachable Authority";
+        case 23: return "Network Error";
+        case 24: return "Invalid Data";
+        case 25: return "Signature Expired before Valid";
+        case 26: return "Too Early";
+        case 27: return "Unsupported NSEC3 Iterations Value";
+        case 28: return "Unable to conform to policy";
+        case 29: return "Synthesized";
+        default: return "Unknown";
+    }
+}
+
+SvcbData parse_svcb_rdata(const std::vector<uint8_t>& rdata,
+                          const std::vector<uint8_t>& packet) {
+    (void)packet;
+    SvcbData out;
+    if (rdata.size() < 3) {
+        out.error = "svcb/short";
+        return out;
+    }
+    out.priority = read_u16(rdata, 0);
+    size_t off = 2;
+    size_t wire_len = 0;
+    std::string target;
+    bool terminated = false;
+    while (off < rdata.size()) {
+        uint8_t len = rdata[off++];
+        if ((len & 0xc0) != 0) {
+            out.error = "svcb/compressed-target";
+            return out;
+        }
+        if (len == 0) {
+            if (wire_len + 1 > 255) {
+                out.error = "svcb/target-too-long";
+                return out;
+            }
+            terminated = true;
+            break;
+        }
+        if (len > 63) {
+            out.error = "svcb/bad-target-label";
+            return out;
+        }
+        wire_len += static_cast<size_t>(len) + 1;
+        if (wire_len + 1 > 255) {
+            out.error = "svcb/target-too-long";
+            return out;
+        }
+        if (off + len > rdata.size()) {
+            out.error = "svcb/short-target";
+            return out;
+        }
+        if (!target.empty()) target.push_back('.');
+        target.append(reinterpret_cast<const char*>(rdata.data() + off), len);
+        off += len;
+    }
+    if (!terminated) {
+        out.error = "svcb/unterminated-target";
+        return out;
+    }
+    out.target_name = target.empty() ? "." : target;
+
+    // RFC 9460 §2.4.2: AliasMode (SvcPriority == 0) ignores SvcParams.
+    if (out.priority == 0) {
+        out.valid = true;
+        return out;
+    }
+
+    bool have_prev = false;
+    uint16_t prev_key = 0;
+    while (off < rdata.size()) {
+        if (off + 4 > rdata.size()) {
+            out.error = "svcb/short-param";
+            return out;
+        }
+        uint16_t key = read_u16(rdata, off);
+        uint16_t vlen = read_u16(rdata, off + 2);
+        off += 4;
+        if (off + vlen > rdata.size()) {
+            out.error = "svcb/param-overrun";
+            return out;
+        }
+        if (have_prev && key <= prev_key) {
+            out.error = (key == prev_key) ? "svcb/duplicate-param-key" : "svcb/param-order";
+            return out;
+        }
+        have_prev = true;
+        prev_key = key;
+
+        if (key == 0 && (vlen == 0 || (vlen % 2) != 0)) {
+            out.error = "svcb/bad-mandatory";
+            return out;
+        }
+        if (key == 1) {
+            size_t p = off;
+            size_t end = off + vlen;
+            if (vlen == 0) {
+                out.error = "svcb/bad-alpn";
+                return out;
+            }
+            while (p < end) {
+                uint8_t alen = rdata[p++];
+                if (alen == 0 || p + alen > end) {
+                    out.error = "svcb/bad-alpn";
+                    return out;
+                }
+                p += alen;
+            }
+        }
+        if (key == 2 && vlen != 0) {
+            out.error = "svcb/bad-no-default-alpn";
+            return out;
+        }
+        if (key == 3 && vlen != 2) {
+            out.error = "svcb/bad-port";
+            return out;
+        }
+        if (key == 4 && (vlen == 0 || (vlen % 4) != 0)) {
+            out.error = "svcb/bad-ipv4hint";
+            return out;
+        }
+        if (key == 6 && (vlen == 0 || (vlen % 16) != 0)) {
+            out.error = "svcb/bad-ipv6hint";
+            return out;
+        }
+
+        SvcbParam param;
+        param.key = key;
+        param.value.assign(rdata.begin() + static_cast<std::ptrdiff_t>(off),
+                           rdata.begin() + static_cast<std::ptrdiff_t>(off + vlen));
+        out.params.push_back(std::move(param));
+        off += vlen;
+    }
+
+    out.valid = true;
+    return out;
+}
+
+CaaData parse_caa_rdata(const std::vector<uint8_t>& rdata) {
+    CaaData out;
+    if (rdata.size() < 2) {
+        out.error = "caa/short";
+        return out;
+    }
+    out.flags = rdata[0];
+    uint8_t tag_len = rdata[1];
+    if (tag_len == 0) {
+        out.error = "caa/empty-tag";
+        return out;
+    }
+    if (2u + tag_len > rdata.size()) {
+        out.error = "caa/short-tag";
+        return out;
+    }
+    for (size_t i = 0; i < tag_len; ++i) {
+        if (!is_ascii_alnum(rdata[2 + i])) {
+            out.error = "caa/bad-tag";
+            return out;
+        }
+    }
+    out.tag.assign(reinterpret_cast<const char*>(rdata.data() + 2), tag_len);
+    out.value.assign(reinterpret_cast<const char*>(rdata.data() + 2 + tag_len),
+                     rdata.size() - 2 - tag_len);
+    out.valid = true;
+    return out;
+}
+
+bool validate_response_echo(const Message& query,
+                            const Message& response,
+                            std::string* reason) {
+    auto fail = [&](const std::string& msg) {
+        if (reason) *reason = msg;
+        return false;
+    };
+    if (!response.parse_error.empty()) {
+        return fail("parse-error: " + response.parse_error);
+    }
+    if (!response.flags.qr) {
+        return fail("qr-not-set");
+    }
+    if (query.id != response.id) {
+        return fail("txid-mismatch");
+    }
+    if (normalize_qname(query.question.qname) != normalize_qname(response.question.qname)) {
+        return fail("qname-mismatch");
+    }
+    if (query.question.qtype != response.question.qtype) {
+        return fail("qtype-mismatch");
+    }
+    if (query.question.qclass != response.question.qclass) {
+        return fail("qclass-mismatch");
+    }
+    if (reason) reason->clear();
+    return true;
 }
 
 Message parse_message(const std::vector<uint8_t>& packet) {
@@ -159,6 +423,7 @@ Message parse_message(const std::vector<uint8_t>& packet) {
                 DnsRecord rec;
                 rec.type = read_u16(packet, offset);
                 offset += 2;
+                uint16_t rr_class = read_u16(packet, offset);
                 offset += 2;
                 rec.ttl = read_u32(packet, offset);
                 offset += 4;
@@ -170,10 +435,55 @@ Message parse_message(const std::vector<uint8_t>& packet) {
                 rec.type_name = dns_type_to_string(rec.type);
                 size_t name_at = offset;
                 if (rec.type == 41) {
+                    // RFC 6891: CLASS carries sender's UDP payload size; TTL carries ext-rcode, version, DO.
                     msg.has_edns = true;
-                    msg.edns_udp_payload = rec.ttl > 0xffff ? 512 : static_cast<uint16_t>(rec.ttl ? rec.ttl : 512);
-                    // class field was overwritten; payload is in CLASS of OPT — we skipped class.
-                    msg.dnssec_ok = false;
+                    msg.edns_udp_payload = rr_class;
+                    msg.edns_extended_rcode = static_cast<uint8_t>((rec.ttl >> 24) & 0xff);
+                    msg.edns_version = static_cast<uint8_t>((rec.ttl >> 16) & 0xff);
+                    msg.dnssec_ok = (rec.ttl & 0x00008000u) != 0;
+                    msg.flags.rcode = static_cast<uint16_t>(
+                        (static_cast<uint16_t>(msg.edns_extended_rcode) << 4) |
+                        (msg.flags.rcode & 0x000f));
+
+                    size_t opt_off = 0;
+                    while (opt_off < rec.rdata.size()) {
+                        if (opt_off + 4 > rec.rdata.size()) {
+                            throw std::runtime_error("parse/bad-edns-option");
+                        }
+                        uint16_t opt_code = read_u16(rec.rdata, opt_off);
+                        uint16_t opt_len = read_u16(rec.rdata, opt_off + 2);
+                        opt_off += 4;
+                        if (opt_off + opt_len > rec.rdata.size()) {
+                            throw std::runtime_error("parse/bad-edns-option");
+                        }
+                        EdnsOption opt;
+                        opt.code = opt_code;
+                        opt.data.assign(rec.rdata.begin() + static_cast<std::ptrdiff_t>(opt_off),
+                                        rec.rdata.begin() + static_cast<std::ptrdiff_t>(opt_off + opt_len));
+                        opt_off += opt_len;
+
+                        if (opt.code == kEdnsOptionEde) {
+                            if (opt.data.size() < 2) {
+                                throw std::runtime_error("parse/bad-ede");
+                            }
+                            msg.ede.present = true;
+                            msg.ede.info_code = read_u16(opt.data, 0);
+                            msg.ede.extra_text.assign(
+                                reinterpret_cast<const char*>(opt.data.data() + 2),
+                                opt.data.size() - 2);
+                        } else if (opt.code == kEdnsOptionCookie) {
+                            if (opt.data.size() != 8 &&
+                                (opt.data.size() < 16 || opt.data.size() > 40)) {
+                                throw std::runtime_error("parse/bad-cookie");
+                            }
+                            msg.has_cookie = true;
+                            msg.client_cookie.assign(opt.data.begin(), opt.data.begin() + 8);
+                            msg.server_cookie.assign(opt.data.begin() + 8, opt.data.end());
+                        }
+
+                        msg.edns_options.push_back(std::move(opt));
+                    }
+
                     offset += rdlen;
                     continue;
                 }
@@ -215,12 +525,24 @@ Message parse_message(const std::vector<uint8_t>& packet) {
                     size_t i = 0;
                     while (i < rec.rdata.size()) {
                         uint8_t len = rec.rdata[i++];
-                        if (i + len > rec.rdata.size()) break;
+                        if (i + len > rec.rdata.size()) {
+                            throw std::runtime_error("parse/invalid-rdata");
+                        }
                         if (!text.empty()) text.push_back(' ');
                         text.append(reinterpret_cast<const char*>(rec.rdata.data() + i), len);
                         i += len;
                     }
                     rec.value = text;
+                } else if (rec.type == kDnsTypeSvcb || rec.type == kDnsTypeHttps) {
+                    SvcbData svcb = parse_svcb_rdata(rec.rdata, packet);
+                    if (svcb.valid) {
+                        rec.value = std::to_string(svcb.priority) + " " + svcb.target_name;
+                    }
+                } else if (rec.type == DNS_TYPE_CAA) {
+                    CaaData caa = parse_caa_rdata(rec.rdata);
+                    if (caa.valid) {
+                        rec.value = std::to_string(caa.flags) + " " + caa.tag + " \"" + caa.value + "\"";
+                    }
                 }
                 offset += rdlen;
                 out.push_back(rec);

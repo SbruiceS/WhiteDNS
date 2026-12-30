@@ -5,3 +5,6 @@ fail_on: high
 threads: 16
 timeout: 2000
 # feed: /var/lib/whitedns/urlhaus.txt
+# telemetry_mode: active_multi   # active_single | active_multi | passive
+# sinkhole_ips: 10.255.0.0/16,192.0.2.1
+# allowlist: /etc/whitedns/suppressions.json

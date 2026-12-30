@@ -6,8 +6,11 @@
 #include "whitedns/core/DohClient.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
+#include <cstdint>
+#include <iomanip>
 #include <iostream>
 #include <map>
 #include <set>
@@ -129,7 +132,305 @@ int severity_points(const std::string& severity, const std::string& status) {
     return 5;
 }
 
+std::string to_lower_ascii(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return s;
+}
+
+std::string iso8601_utc_now() {
+    std::time_t now = std::time(nullptr);
+    std::tm utc_tm{};
+#if defined(_WIN32)
+    gmtime_s(&utc_tm, &now);
+#else
+    gmtime_r(&now, &utc_tm);
+#endif
+    std::ostringstream out;
+    out << std::put_time(&utc_tm, "%Y-%m-%dT%H:%M:%SZ");
+    return out.str();
+}
+
+// Self-contained RFC 6234 / FIPS 180-4 SHA-256 hex digest (zero external deps).
+std::string sha256_hex(const std::string& input) {
+    static const uint32_t k[64] = {
+        0x428a2f98u, 0x71374491u, 0xb5c0fbcfu, 0xe9b5dba5u, 0x3956c25bu, 0x59f111f1u, 0x923f82a4u, 0xab1c5ed5u,
+        0xd807aa98u, 0x12835b01u, 0x243185beu, 0x550c7dc3u, 0x72be5d74u, 0x80deb1feu, 0x9bdc06a7u, 0xc19bf174u,
+        0xe49b69c1u, 0xefbe4786u, 0x0fc19dc6u, 0x240ca1ccu, 0x2de92c6fu, 0x4a7484aau, 0x5cb0a9dcu, 0x76f988dau,
+        0x983e5152u, 0xa831c66du, 0xb00327c8u, 0xbf597fc7u, 0xc6e00bf3u, 0xd5a79147u, 0x06ca6351u, 0x14292967u,
+        0x27b70a85u, 0x2e1b2138u, 0x4d2c6dfcu, 0x53380d13u, 0x650a7354u, 0x766a0abbu, 0x81c2c92eu, 0x92722c85u,
+        0xa2bfe8a1u, 0xa81a664bu, 0xc24b8b70u, 0xc76c51a3u, 0xd192e819u, 0xd6990624u, 0xf40e3585u, 0x106aa070u,
+        0x19a4c116u, 0x1e376c08u, 0x2748774cu, 0x34b0bcb5u, 0x391c0cb3u, 0x4ed8aa4au, 0x5b9cca4fu, 0x682e6ff3u,
+        0x748f82eeu, 0x78a5636fu, 0x84c87814u, 0x8cc70208u, 0x90befffau, 0xa4506cebu, 0xbef9a3f7u, 0xc67178f2u
+    };
+    auto rotr = [](uint32_t x, uint32_t n) -> uint32_t { return (x >> n) | (x << (32u - n)); };
+
+    std::vector<uint8_t> msg(input.begin(), input.end());
+    const uint64_t bit_len = static_cast<uint64_t>(msg.size()) * 8ULL;
+    msg.push_back(0x80u);
+    while ((msg.size() % 64u) != 56u) msg.push_back(0x00u);
+    for (int i = 7; i >= 0; --i) {
+        msg.push_back(static_cast<uint8_t>((bit_len >> (i * 8)) & 0xffu));
+    }
+
+    uint32_t h[8] = {
+        0x6a09e667u, 0xbb67ae85u, 0x3c6ef372u, 0xa54ff53au,
+        0x510e527fu, 0x9b05688cu, 0x1f83d9abu, 0x5be0cd19u
+    };
+
+    for (size_t chunk = 0; chunk < msg.size(); chunk += 64u) {
+        uint32_t w[64] = {};
+        for (size_t i = 0; i < 16u; ++i) {
+            size_t j = chunk + i * 4u;
+            w[i] = (static_cast<uint32_t>(msg[j]) << 24) |
+                   (static_cast<uint32_t>(msg[j + 1u]) << 16) |
+                   (static_cast<uint32_t>(msg[j + 2u]) << 8) |
+                   static_cast<uint32_t>(msg[j + 3u]);
+        }
+        for (size_t i = 16u; i < 64u; ++i) {
+            uint32_t s0 = rotr(w[i - 15u], 7u) ^ rotr(w[i - 15u], 18u) ^ (w[i - 15u] >> 3);
+            uint32_t s1 = rotr(w[i - 2u], 17u) ^ rotr(w[i - 2u], 19u) ^ (w[i - 2u] >> 10);
+            w[i] = w[i - 16u] + s0 + w[i - 7u] + s1;
+        }
+        uint32_t a = h[0], b = h[1], c = h[2], d = h[3];
+        uint32_t e = h[4], f = h[5], g = h[6], hh = h[7];
+        for (size_t i = 0; i < 64u; ++i) {
+            uint32_t S1 = rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u);
+            uint32_t ch = (e & f) ^ ((~e) & g);
+            uint32_t temp1 = hh + S1 + ch + k[i] + w[i];
+            uint32_t S0 = rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u);
+            uint32_t maj = (a & b) ^ (a & c) ^ (b & c);
+            uint32_t temp2 = S0 + maj;
+            hh = g;
+            g = f;
+            f = e;
+            e = d + temp1;
+            d = c;
+            c = b;
+            b = a;
+            a = temp1 + temp2;
+        }
+        h[0] += a; h[1] += b; h[2] += c; h[3] += d;
+        h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
+    }
+
+    std::ostringstream out;
+    out << std::hex << std::setfill('0');
+    for (uint32_t word : h) {
+        out << std::setw(8) << word;
+    }
+    return out.str();
+}
+
+std::string canonical_audit_payload(const FrameworkAuditReport& r) {
+    std::ostringstream out;
+    out << "domain=" << r.domain << "\n"
+        << "schema=" << r.schema << "\n"
+        << "fault_score=" << r.fault_score << "\n";
+    for (const auto& f : r.findings) {
+        out << f.finding_id << "|" << f.status << "|" << f.severity << "|"
+            << f.rfc_ref << "|" << f.mitre_id << "|" << f.isaca_control << "|"
+            << f.message << "\n";
+    }
+    return out.str();
+}
+
+std::string conclusion_from_statuses(const std::vector<std::string>& statuses, bool manual_only) {
+    if (manual_only && statuses.empty()) return "manual_review_required";
+    bool fail = false;
+    bool warn = false;
+    for (const auto& s : statuses) {
+        if (s == "fail") fail = true;
+        if (s == "warning") warn = true;
+    }
+    if (fail) return "ineffective";
+    if (warn) return "partially_effective";
+    if (statuses.empty()) return "manual_review_required";
+    return "effective";
+}
+
 } // namespace
+
+std::string posture_from_score(int fault_score) {
+    if (fault_score < 10) return "ok";
+    if (fault_score < 30) return "warning";
+    if (fault_score < 70) return "degraded";
+    return "exposed";
+}
+
+int exit_code_from_posture(const std::string& posture) {
+    std::string p = to_lower_ascii(posture);
+    if (p == "ok" || p == "resilient") return 0;
+    if (p == "warning") return 4;
+    if (p == "degraded") return 2;
+    if (p == "exposed") return 3;
+    return 1;
+}
+
+Json::Value build_grc_workpaper_v2(const FrameworkAuditReport& r) {
+    const std::string unified_posture = posture_from_score(r.fault_score);
+    const int rec_exit = exit_code_from_posture(unified_posture);
+    const std::string digest = sha256_hex(canonical_audit_payload(r));
+
+    Json::Value root(Json::objectValue);
+    root["schema"] = "whitedns.grc.workpaper.v2";
+    root["tool"] = "WhiteDNS";
+    root["generated_at_utc"] = iso8601_utc_now();
+    root["evidence_mode"] = "active_multi_resolver";
+    root["source_audit_digest"] = digest;
+    root["posture"] = unified_posture;
+    root["fault_score"] = r.fault_score;
+    root["recommended_exit_code"] = rec_exit;
+
+    Json::Value integrity(Json::objectValue);
+    integrity["algorithm"] = "sha256";
+    integrity["source_audit_digest"] = digest;
+    root["evidence_integrity"] = integrity;
+
+    Json::Value engagement(Json::objectValue);
+    engagement["subject"] = r.domain;
+    engagement["scope"] = "external-authoritative";
+    engagement["evidence_mode"] = "active_multi_resolver";
+    engagement["posture"] = unified_posture;
+    engagement["fault_score"] = r.fault_score;
+    engagement["recommended_exit_code"] = rec_exit;
+    engagement["attestation_notice"] =
+        "Automated external probes cannot verify internal controls (e.g., PDNS, DNS query log retention, RPZ egress enforcement, key custody, internal DNSSEC validation).";
+    root["engagement"] = engagement;
+
+    struct CrosswalkDef {
+        const char* framework;
+        std::vector<const char*> controls;
+        const char* evidence_mode;
+        std::vector<const char*> finding_ids;
+        bool manual_only;
+        const char* notes;
+    };
+
+    const CrosswalkDef defs[] = {
+        {
+            "NIST SP 800-81r3",
+            {"Authoritative DNSSEC", "Recursive/Authoritative Hardening", "Encrypted DNS (DoT/DoH/DoQ)", "DNS Hygiene (CNAME/Lame/Glue)"},
+            "active_multi_resolver",
+            {"RFC-SOA-001", "IANA-NS-002", "SANS-DNSSEC-009", "RFC-AXFR-014", "RFC-LAME-015", "RFC-GLUE-016", "RFC-CNAME-017"},
+            false,
+            "March 2026 Secure DNS Deployment Guide; internal recursive resolver settings and QNAME minimization require manual attestation."
+        },
+        {
+            "NIST SP 800-53r5",
+            {"SC-20", "SC-21", "SC-22", "SC-7", "SC-8", "SI-3", "SI-4", "AU-2", "AU-3", "AU-6", "CM-6", "CM-7", "RA-5"},
+            "active_multi_resolver",
+            {"RFC-SOA-001", "IANA-NS-002", "RFC-ADDR-003", "RFC-MX-004", "RFC-MAILAUTH-005", "MITRE-T1071-006",
+             "SANS-POISON-007", "SANS-FLUX-008", "SANS-DNSSEC-009", "RFC-CAA-010", "IANA-RCODE-011",
+             "SANS-NX-012", "SANS-WILD-013", "RFC-AXFR-014", "RFC-LAME-015", "RFC-GLUE-016", "RFC-CNAME-017"},
+            false,
+            "Direct controls SC-20/SC-22 partially evidenced externally; SC-21, SC-8, SI-3, AU-2/AU-3/AU-6 require internal evidence."
+        },
+        {
+            "NIST CSF 2.0",
+            {"GV.OC", "ID.AM", "ID.RA", "PR.DS", "PR.PS", "PR.IR", "DE.CM", "DE.AE", "RC.RP"},
+            "active_multi_resolver",
+            {"RFC-SOA-001", "IANA-NS-002", "RFC-MAILAUTH-005", "SANS-POISON-007", "SANS-DNSSEC-009",
+             "RFC-CAA-010", "IANA-RCODE-011", "RFC-AXFR-014", "RFC-LAME-015", "RFC-CNAME-017"},
+            false,
+            "CSWP 29 6-function alignment spanning Govern, Identify, Protect, Detect, Respond, and Recover."
+        },
+        {
+            "CIS Controls v8.1",
+            {"1.1", "8.2", "8.6", "9.2"},
+            "manual_review_required",
+            {"RFC-CNAME-017", "SANS-POISON-007", "MITRE-T1071-006"},
+            true,
+            "Safeguard 9.2 (DNS filtering) and 8.6 (DNS query audit logging) require internal resolver and SIEM attestation."
+        },
+        {
+            "EU NIS2",
+            {"Directive (EU) 2022/2555", "Implementing Regulation (EU) 2024/2690", "ENISA DNSSEC Good Practices"},
+            "active_multi_resolver",
+            {"IANA-NS-002", "SANS-DNSSEC-009", "RFC-AXFR-014", "RFC-LAME-015", "RFC-GLUE-016", "IANA-RCODE-011"},
+            false,
+            "Covers DNS availability, authoritative resilience, and DNSSEC origin authentication best practices."
+        },
+        {
+            "ITU-T X.800/X.805",
+            {"Services/Control/DataIntegrity", "Services/Control/Availability", "Services/Management/AccessControl", "Services/Control/Confidentiality"},
+            "active_multi_resolver",
+            {"IANA-NS-002", "SANS-DNSSEC-009", "RFC-AXFR-014", "RFC-LAME-015", "SANS-POISON-007"},
+            false,
+            "3D security matrix mapping DNS data integrity, availability, access control, and communication security."
+        }
+    };
+
+    Json::Value crosswalk(Json::arrayValue);
+    Json::Value frameworks_mapped(Json::arrayValue);
+    for (const auto& def : defs) {
+        frameworks_mapped.append(def.framework);
+        Json::Value entry(Json::objectValue);
+        entry["framework"] = def.framework;
+        entry["evidence_mode"] = def.evidence_mode;
+        entry["notes"] = def.notes;
+
+        Json::Value ctrl_arr(Json::arrayValue);
+        for (const char* c : def.controls) ctrl_arr.append(c);
+        entry["controls"] = ctrl_arr;
+
+        Json::Value mapped(Json::arrayValue);
+        std::vector<std::string> statuses;
+        for (const auto& f : r.findings) {
+            bool wanted = false;
+            for (const char* fid : def.finding_ids) {
+                if (f.finding_id == fid) {
+                    wanted = true;
+                    break;
+                }
+            }
+            if (!wanted) continue;
+            Json::Value mf(Json::objectValue);
+            mf["finding_id"] = f.finding_id;
+            mf["status"] = f.status;
+            mf["severity"] = f.severity;
+            mapped.append(mf);
+            statuses.push_back(f.status);
+        }
+        entry["mapped_findings"] = mapped;
+        entry["conclusion"] = conclusion_from_statuses(statuses, def.manual_only);
+        crosswalk.append(entry);
+    }
+    root["frameworks_mapped"] = frameworks_mapped;
+    root["crosswalk"] = crosswalk;
+
+    struct AttestationItem {
+        const char* id;
+        const char* area;
+        const char* controls;
+        const char* requirement;
+    };
+    const AttestationItem attestations[] = {
+        {"ATTEST-PDNS-001", "Protective DNS (PDNS)", "NIST SP 800-53r5 SI-3; CIS 9.2; OMB M-22-09",
+         "Confirm enterprise endpoints resolve through Protective DNS with active threat-feed blocking."},
+        {"ATTEST-LOG-002", "DNS query log retention", "NIST SP 800-53r5 AU-2/AU-3/AU-6; CIS 8.2/8.6",
+         "Verify recursive DNS query logs capture timestamp, source IP, qname, qtype, RCODE, and are retained in SIEM per policy."},
+        {"ATTEST-RPZ-003", "RPZ egress enforcement", "NIST SP 800-53r5 SC-7/SC-8; NIST SP 800-81r3; OMB M-22-09",
+         "Confirm outbound UDP/TCP 53 and unmanaged DoH/DoT egress are blocked except via sanctioned corporate resolvers/RPZ."},
+        {"ATTEST-KEY-004", "DNSSEC key custody", "NIST SP 800-53r5 SC-20; NIST SP 800-81r3; ENISA DNSSEC",
+         "Confirm KSK/ZSK custody (HSM/KMS), automated rollover schedule, and approved signing algorithms."},
+        {"ATTEST-VAL-005", "Internal DNSSEC validation", "NIST SP 800-53r5 SC-21; NIST SP 800-81r3",
+         "Attest that internal recursive resolvers validate DNSSEC signatures and fail closed (SERVFAIL) on bogus responses."},
+        {"ATTEST-SPLIT-006", "Split-horizon & registrar controls", "NIST SP 800-53r5 SC-22/CM-6; CIS 1.1",
+         "Confirm internal/external DNS separation, registrar lock, MFA on DNS control plane, and change approval for SOA updates."}
+    };
+    Json::Value att_arr(Json::arrayValue);
+    for (const auto& a : attestations) {
+        Json::Value item(Json::objectValue);
+        item["id"] = a.id;
+        item["area"] = a.area;
+        item["controls"] = a.controls;
+        item["requirement"] = a.requirement;
+        att_arr.append(item);
+    }
+    root["manual_attestations_required"] = att_arr;
+    return root;
+}
 
 FrameworkAuditReport run_framework_audit(const std::string& domain,
                                          const std::vector<std::string>& resolvers) {
@@ -886,6 +1187,7 @@ Json::Value framework_workpaper_to_json(const FrameworkAuditReport& report) {
     }
     root["controls"] = controls;
     root["source_audit"] = framework_audit_to_json(report);
+    root["grc_workpaper_v2"] = build_grc_workpaper_v2(report);
     return root;
 }
 

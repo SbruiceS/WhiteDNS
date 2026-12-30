@@ -18,6 +18,14 @@ struct StatReport {
     double amp_ratio = 0;         // response answers / 1 query
     double c2_entropy = 0;
     double poison_posterior = 0;  // Bayes, prior 0.01
+    double robust_z = 0;          // Iglewicz-Hoaglin modified z-score vs RTT history
+    double cusum_max = 0;         // Two-sided Page's CUSUM peak
+    bool cusum_alarm = false;     // Page's CUSUM threshold exceeded (requires baseline)
+    double beacon_score = 0;      // C2 beacon periodicity (0 unless inter-arrival timings supplied)
+    double dga_bigram_score = 0;  // freq.py-style bigram score [0, 100]
+    double dga_perplexity = 0;    // Laplace-smoothed bigram perplexity
+    double chi_square = 0;        // Pearson chi-square uniformity over [a-z0-9]
+    bool single_vantage_inconclusive = true; // Single vantage stays inconclusive
     std::string flood;
     std::string amplify;
     std::string c2;

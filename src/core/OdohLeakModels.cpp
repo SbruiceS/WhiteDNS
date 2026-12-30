@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
+#include <iomanip>
 #include <iostream>
 #include <set>
 #include <sstream>
@@ -52,6 +54,51 @@ bool rfc1918(const std::string& ip) {
 }
 
 } // namespace
+
+PaddingLeakEstimate estimate_padding_leak(size_t raw_bytes,
+                                          bool is_response,
+                                          double observed_jitter_ms) {
+    PaddingLeakEstimate est;
+    est.raw_bytes = raw_bytes;
+    est.bucket_size = is_response ? 468u : 128u;
+    if (raw_bytes == 0) {
+        est.padded_bytes = est.bucket_size;
+    } else {
+        est.padded_bytes = ((raw_bytes + est.bucket_size - 1) / est.bucket_size) * est.bucket_size;
+    }
+    est.overhead_bytes = est.padded_bytes >= raw_bytes ? (est.padded_bytes - raw_bytes) : 0;
+    est.expansion_ratio = raw_bytes > 0
+        ? static_cast<double>(est.padded_bytes) / static_cast<double>(raw_bytes)
+        : 1.0;
+
+    // Length domain bounded to the EDNS0 safe UDP payload (1232B) or padded size if larger.
+    const size_t max_len = (std::max)(static_cast<size_t>(1232), est.padded_bytes);
+    const size_t min_len = is_response ? 12u : 17u;
+    const size_t raw_cardinality = max_len >= min_len ? (max_len - min_len + 1) : 1;
+    const size_t bucket_count = (std::max)(
+        static_cast<size_t>(1), (max_len + est.bucket_size - 1) / est.bucket_size);
+
+    est.unpadded_entropy_bits = std::log2(static_cast<double>(raw_cardinality));
+    est.padded_entropy_bits = std::log2(static_cast<double>(bucket_count));
+    est.entropy_loss_bits = (std::max)(0.0, est.unpadded_entropy_bits - est.padded_entropy_bits);
+    // Deterministic bucketing B = pad(L) satisfies I(L; B) = H(B) <= log2(bucket_count).
+    est.mi_upper_bound_bits = est.padded_entropy_bits;
+    est.timing_jitter_ms = (std::max)(0.0, observed_jitter_ms);
+    est.timing_residual = true;
+
+    std::ostringstream note;
+    note << std::fixed << std::setprecision(2)
+         << "RFC 8467 " << est.bucket_size << "B bucket: "
+         << raw_bytes << "B->" << est.padded_bytes << "B"
+         << " (MI<=" << est.mi_upper_bound_bits << "b, loss=" << est.entropy_loss_bits << "b).";
+    if (est.timing_jitter_ms > 0.0) {
+        note << " Observed timing jitter=" << est.timing_jitter_ms << "ms remains observable.";
+    } else {
+        note << " Sequence/inter-arrival timing remains observable (arXiv:1907.01317).";
+    }
+    est.note = note.str();
+    return est;
+}
 
 OdohLeakReport run_odoh_leak_models(const std::string& qname,
                                     const std::string& target,
@@ -113,10 +160,11 @@ OdohLeakReport run_odoh_leak_models(const std::string& qname,
         "KEM=" + std::to_string(p.kem_id) + " KDF=" + std::to_string(p.kdf_id) +
             " AEAD=" + std::to_string(p.aead_id));
 
+    const PaddingLeakEstimate pad_est = estimate_padding_leak(p.qname_len + 17, false, 0.0);
     add("Padding", "M07", p.ciphertext_bytes >= 160 ? "sealed" : "residual",
         "Block padding hides QNAME length",
         "A-query ciphertext=" + std::to_string(p.ciphertext_bytes) + "B qname_len=" +
-            std::to_string(p.qname_len));
+            std::to_string(p.qname_len) + " " + pad_est.note);
 
     add("KeyId", "M08", p.key_id_hex.size() == 64 ? "sealed" : "leak",
         "key_id width",
@@ -137,9 +185,11 @@ OdohLeakReport run_odoh_leak_models(const std::string& qname,
         "Target still sees the full QNAME",
         "RFC 9230 split does not minimize QNAME at the target. " + qname + " is visible to Cloudflare.");
 
+    const PaddingLeakEstimate resp_pad_est = estimate_padding_leak(128, true, 0.0);
     add("SizeTiming", "M12", "residual",
         "Size and timing side channel",
-        "Padding helps. A/AAAA/NS bursts still have a timing shape the access net can count.");
+        "Padding helps. A/AAAA/NS bursts still have a timing shape the access net can count. " +
+            resp_pad_est.note);
 
     auto a_set = values(p.answers, DNS_TYPE_A);
     bool priv = false;

@@ -37,6 +37,7 @@
 #include "whitedns/core/Topology.h"
 #include "whitedns/core/Store.h"
 #include "whitedns/core/ProtocolEngine.h"
+#include "whitedns/core/SiemExport.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -1491,7 +1492,20 @@ int main(int argc, char* argv[]) {
             return 0;
         }
         if (opt.command == Command::Dga) {
-            core::print_dga(opt.domain.empty() ? "unset" : opt.domain);
+            std::string target = opt.domain.empty() ? "unset" : opt.domain;
+            core::print_dga(target);
+            if (!opt.domain.empty()) {
+                auto lex = core::score_dga_lexical(target);
+                std::cout << "lexical norm_entropy=" << lex.norm_entropy
+                          << " bigram_score=" << lex.bigram_score
+                          << " perplexity=" << lex.perplexity
+                          << " chi_square=" << lex.chi_square
+                          << " digit_ratio=" << lex.digit_ratio
+                          << " vowel_ratio=" << lex.vowel_ratio
+                          << " composite_risk=" << lex.composite_risk
+                          << " indicator=" << (lex.lexical_indicator ? "yes" : "no")
+                          << " (" << lex.reason << ")\n";
+            }
             return 0;
         }
         if (opt.command == Command::Threats) {
@@ -1563,11 +1577,25 @@ int main(int argc, char* argv[]) {
         }
         if (opt.command == Command::DnssecPath) {
             auto resolvers = servers_to_use(opt);
-            auto report = core::run_dnssec_path(opt.domain, resolvers.empty() ? "8.8.8.8" : resolvers.front());
+            std::string res = resolvers.empty() ? "8.8.8.8" : resolvers.front();
+            auto report = core::run_dnssec_path(opt.domain, res);
             core::print_dnssec_path(report);
+            if (opt.arg2 == "diff" || opt.arg2 == "cd") {
+                auto diag = core::run_cd_differential(opt.domain, res, 1);
+                std::cout << "cd_differential resolver=" << diag.resolver
+                          << " cd0_ok=" << (diag.cd0_ok ? "yes" : "no")
+                          << " cd0_rcode=" << diag.cd0_rcode
+                          << " cd1_ok=" << (diag.cd1_ok ? "yes" : "no")
+                          << " cd1_rcode=" << diag.cd1_rcode
+                          << " class=" << diag.classification;
+                if (diag.has_ede) {
+                    std::cout << " ede=" << diag.ede_code << " (" << diag.ede_text << ")";
+                }
+                std::cout << "\n";
+            }
             if (opt.arg2 == "walk" || opt.arg2 == "chain") {
                 std::cout << "chain walk\n";
-                for (const auto& h : core::walk_dnssec_chain(opt.domain, resolvers.empty() ? "8.8.8.8" : resolvers.front()))
+                for (const auto& h : core::walk_dnssec_chain(opt.domain, res))
                     std::cout << "  " << h << "\n";
             }
             return 0;
@@ -1751,6 +1779,20 @@ int main(int argc, char* argv[]) {
             std::cout << "whitedns_findings{domain=\"" << opt.domain << "\",status=\"pass\"} " << pass << "\n";
             std::cout << "whitedns_findings{domain=\"" << opt.domain << "\",status=\"warning\"} " << warn << "\n";
             std::cout << "whitedns_findings{domain=\"" << opt.domain << "\",status=\"fail\"} " << fail << "\n";
+        } else if (opt.format == "zeek-json" || opt.format == "sigma-json") {
+            std::string res = servers_to_use(opt).empty() ? "8.8.8.8" : servers_to_use(opt).front();
+            for (const auto& f : audit.findings) {
+                core::SiemEvent ev;
+                ev.qname = opt.domain;
+                ev.qtype_name = "AUDIT";
+                ev.resolver = res;
+                ev.transport = "udp";
+                ev.rule_id = f.finding_id;
+                ev.stage = f.status == "fail" ? "FINDING" : f.status == "warning" ? "ANOMALY" : "OBSERVATION";
+                ev.telemetry_mode = "active_multi";
+                ev.confidence = f.status == "fail" ? "high" : f.status == "warning" ? "medium" : "low";
+                std::cout << (opt.format == "zeek-json" ? core::format_zeek_dns_json(ev) : core::format_sigma_json(ev)) << "\n";
+            }
         } else if (opt.output_json || opt.format == "json") {
             auto j = framework_audit_to_json(audit);
             std::cout << j.toStyledString();
@@ -1768,13 +1810,15 @@ int main(int argc, char* argv[]) {
             print_framework_audit(audit);
         }
         if (opt.fail_on == "never") return 0;
+        std::string unified_posture = posture_from_score(audit.fault_score);
         if (opt.fail_on == "warning") {
+            if (unified_posture == "warning") return exit_code_from_posture(unified_posture);
             for (const auto& f : audit.findings) {
                 if (f.status == "warning" || f.status == "fail") return 4;
             }
         }
-        if (audit.posture == "exposed") return 3;
-        if (audit.posture == "degraded" && (opt.fail_on == "degraded" || opt.fail_on == "warning" || opt.fail_on == "medium")) return 2;
+        if (audit.posture == "exposed" || unified_posture == "exposed") return exit_code_from_posture("exposed");
+        if ((audit.posture == "degraded" || unified_posture == "degraded") && (opt.fail_on == "degraded" || opt.fail_on == "warning" || opt.fail_on == "medium")) return exit_code_from_posture("degraded");
         int gate = fail_rank(opt.fail_on);
         if (gate < 99) {
             for (const auto& f : audit.findings) {

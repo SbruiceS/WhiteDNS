@@ -85,6 +85,18 @@ StatReport run_stat_detect(const std::string& qname) {
     double sd = r.var_rtt > 0 ? std::sqrt(r.var_rtt) : 1;
     r.z_rtt = (last - r.mean_rtt) / sd;
 
+    // Robust Iglewicz-Hoaglin z-score & two-sided Page's CUSUM via DnsMath.
+    r.robust_z = robust_z_score(last, hist);
+    double med_rtt = median_value(hist);
+    double mad_rtt = mad_value(hist);
+    double slack = mad_rtt > 0.0 ? 0.5 * mad_rtt : 1.0;
+    double threshold = mad_rtt > 0.0 ? 5.0 * mad_rtt : 10.0;
+    auto cs = page_cusum(hist, med_rtt, slack, threshold);
+    r.cusum_max = std::max(cs.max_pos, cs.max_neg);
+    r.cusum_alarm = (r.samples >= 6) && cs.alarm;
+    // Live single-shot RTT probes lack true inter-arrival query timestamps.
+    r.beacon_score = 0.0;
+
     // Wald SPRT: H0 rate normal (lambda=1 per sample), H1 elevated (lambda=3).
     double llr = 0;
     for (double v : fresh) {
@@ -101,19 +113,27 @@ StatReport run_stat_detect(const std::string& qname) {
     r.amp_ratio = answers / 3.0;
     r.amplify = r.amp_ratio > 20 ? "high-ratio" : "normal";
 
-    // C2: label entropy. High entropy + long first label is a lexical indicator, not a channel.
+    // C2: label entropy + multi-feature offline lexical scoring via DnsMath.
     r.c2_entropy = shannon_entropy(qname);
+    auto dga = score_dga_lexical(qname);
+    r.dga_bigram_score = dga.bigram_score;
+    r.dga_perplexity = dga.perplexity;
+    r.chi_square = dga.chi_square;
     auto dot = qname.find('.');
     std::string first = dot == std::string::npos ? qname : qname.substr(0, dot);
-    r.c2 = (r.c2_entropy >= 3.5 && first.size() >= 12) ? "lexical-indicator" : "no";
+    r.c2 = ((r.c2_entropy >= 3.5 && first.size() >= 12) || dga.lexical_indicator)
+               ? "lexical-indicator"
+               : "no";
 
     // Poison posterior. Prior 0.01. Likelihood from z and agreement, not a confirmation.
     double prior = 0.01;
     double like = 1.0 / (1.0 + std::exp(r.z_rtt));
-    r.poison_posterior = (like * prior) / (like * prior + (1.0 - like) * (1.0 - prior));
+    r.poison_posterior = bayesian_posterior(prior, like, 1.0 - like);
     r.poison = r.poison_posterior > 0.5 ? "posterior-high" : "posterior-low";
+    r.single_vantage_inconclusive = true;
 
-    r.note = "SPRT and Poisson need a baseline. One sample stays inconclusive. "
+    r.note = "SPRT, CUSUM, and Poisson need a baseline. Single-vantage signals stay inconclusive. "
+             "beacon_score requires passive inter-arrival timestamps (not single-shot RTT probes). "
              "Poison posterior is not a confirmed attack. Confirmation still needs the three gates.";
     return r;
 }
@@ -121,11 +141,20 @@ StatReport run_stat_detect(const std::string& qname) {
 void print_stat_detect(const StatReport& r) {
     std::cout << "WhiteDNS stat  " << r.qname << "\n";
     std::cout << "samples=" << r.samples << " mean_rtt=" << r.mean_rtt
-              << " var=" << r.var_rtt << " z=" << r.z_rtt << "\n";
+              << " var=" << r.var_rtt << " z=" << r.z_rtt
+              << " robust_z=" << r.robust_z << "\n";
     std::cout << "sprt_llr=" << r.sprt_llr << " poisson_sf=" << r.poisson_p
+              << " cusum_max=" << r.cusum_max
+              << " cusum_alarm=" << (r.cusum_alarm ? "yes" : "no")
               << " amp_ratio=" << r.amp_ratio << "\n";
     std::cout << "flood=" << r.flood << " amplify=" << r.amplify
-              << " c2=" << r.c2 << " entropy=" << r.c2_entropy << "\n";
+              << " c2=" << r.c2 << " entropy=" << r.c2_entropy
+              << " bigram=" << r.dga_bigram_score
+              << " perplexity=" << r.dga_perplexity
+              << " chi2=" << r.chi_square << "\n";
+    std::cout << "beacon_score=" << r.beacon_score
+              << " single_vantage_inconclusive="
+              << (r.single_vantage_inconclusive ? "yes" : "no") << "\n";
     std::cout << "poison_posterior=" << r.poison_posterior << " " << r.poison << "\n";
     std::cout << r.note << "\n";
     auto proof = prove_poison(false, false, false, r.poison_posterior);

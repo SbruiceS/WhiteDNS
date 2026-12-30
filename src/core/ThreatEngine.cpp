@@ -38,16 +38,19 @@ enum Eval : int {
     E_TXT,
     E_AXFR,
     E_CAA,
-    E_INTERNAL
+    E_INTERNAL,
+    E_IDN,
+    E_TAKEOVER_CNAME
 };
 
 ThreatRule R(const char* id, const char* name, const char* cat, const char* rfc, const char* vendor,
-             const char* sev, const char* fp, const char* rec, int ev) {
-    return ThreatRule{id, name, cat, rfc, vendor, sev, fp, rec, ev};
+             const char* sev, const char* fp, const char* rec, int ev,
+             const char* telemetry_mode = "active_single") {
+    return ThreatRule{id, name, cat, rfc, vendor, sev, fp, rec, ev, telemetry_mode};
 }
 
 const ThreatRule kRules[] = {
-    R("WDNS-POISON-001", "Resolver answer inconsistency", "spoofing_poisoning", "RFC1034/4033", "Cisco SAFE DNS", "medium", "anycast, GeoDNS, CDN", "Compare AA + DNSSEC before calling poison", E_COMPARE),
+    R("WDNS-POISON-001", "Resolver answer inconsistency", "spoofing_poisoning", "RFC1034/4033", "Cisco SAFE DNS", "medium", "anycast, GeoDNS, CDN", "Compare AA + DNSSEC before calling poison", E_COMPARE, "active_multi"),
     R("WDNS-POISON-002", "Authoritative vs recursive mismatch", "spoofing_poisoning", "RFC1035", "ITU-T X.805", "medium", "forwarder policy", "Query apex NS with AA", E_NONE),
     R("WDNS-POISON-003", "Unexpected CNAME redirection", "spoofing_poisoning", "RFC1035", "Cisco", "low", "CDN CNAME", "Check CNAME target ownership", E_NONE),
     R("WDNS-POISON-004", "Unexpected NS in answer", "spoofing_poisoning", "RFC2181", "Nokia SR OS DNS", "medium", "delegation change", "Diff NS vs parent glue", E_NONE),
@@ -149,7 +152,7 @@ const ThreatRule kRules[] = {
     R("WDNS-TUNNEL-007", "Request/response size ratio", "tunneling", "n/a", "Nokia", "low", "TXT SPF", "Needs pcap", E_NONE),
     R("WDNS-TUNNEL-008", "Covert-channel research flag", "tunneling", "n/a", "SANS", "info", "n/a", "Experimental", E_NONE),
 
-    R("WDNS-C2-001", "Beaconing needs timing", "c2", "n/a", "Cisco", "info", "cron DNS", "No malware name from DNS alone", E_NONE),
+    R("WDNS-C2-001", "Beaconing needs timing", "c2", "n/a", "Cisco", "info", "cron DNS", "No malware name from DNS alone", E_NONE, "passive"),
     R("WDNS-C2-002", "Algorithmic subdomain", "c2", "n/a", "SANS", "low", "DGA product", "Feature dump only", E_NONE),
     R("WDNS-C2-003", "TXT as channel", "c2", "RFC1035", "Cisco", "low", "ACME", "Correlate volume", E_TXT),
     R("WDNS-C2-004", "Low-and-slow", "c2", "n/a", "ITU", "info", "keepalive", "INCONCLUSIVE", E_NONE),
@@ -178,7 +181,7 @@ const ThreatRule kRules[] = {
     R("WDNS-FLUX-004", "Geo diversity unknown without ASN", "fast_flux", "n/a", "Nokia", "info", "n/a", "INCONCLUSIVE", E_NONE),
     R("WDNS-FLUX-005", "Do not label infra malicious from flux-like TTL", "fast_flux", "n/a", "SANS", "info", "CDN", "Downgrade confidence", E_TTL),
 
-    R("WDNS-DGA-001", "Label entropy feature", "dga", "n/a", "research", "info", "brand tokens", "Expose features, no family name", E_NONE),
+    R("WDNS-DGA-001", "Label entropy feature", "dga", "n/a", "research", "info", "brand tokens", "Expose features, no family name", E_NONE, "passive"),
     R("WDNS-DGA-002", "Vowel ratio feature", "dga", "n/a", "research", "info", "n/a", "Feature only", E_NONE),
     R("WDNS-DGA-003", "Numeric ratio", "dga", "n/a", "research", "info", "n/a", "Feature only", E_NONE),
     R("WDNS-DGA-004", "NXDOMAIN rate", "dga", "n/a", "Cisco", "low", "typos", "Needs stream", E_NX),
@@ -231,9 +234,258 @@ const ThreatRule kRules[] = {
     R("WDNS-PARSE-001", "Hostile input bounds", "parser", "RFC1035", "RFC", "info", "n/a", "Label≤63 name≤255 jumps≤20", E_NONE),
     R("WDNS-PARSE-002", "Compression-bomb guard", "parser", "RFC1035", "RFC", "info", "n/a", "Jump cap", E_NONE),
     R("WDNS-PARSE-003", "TXT never passed to shell", "parser", "n/a", "Dell", "info", "n/a", "No command injection", E_NONE),
+
+    // OWASP / CSA / CIS / MITRE ATT&CK additive rules (aligned with rules/catalog.json).
+    // Note: WDNS-POISON-001, WDNS-REBIND-001..002, WDNS-EMAIL-001..004, WDNS-C2-001, and
+    // WDNS-DGA-001 are already registered above with unique IDs.
+    R("WDNS-TAKEOVER-001", "Dangling cloud/SaaS CNAME hint", "takeover", "WSTG-CONF-10", "OWASP/CSA", "high", "pending cutover, auth-gated SaaS", "Remove dangling CNAME before decommissioning; prefer Alias/TXT verification", E_TAKEOVER_CNAME, "active_single"),
+    R("WDNS-TAKEOVER-002", "Dangling NS delegation", "takeover", "WSTG-CONF-10/RFC1034", "OWASP/CSA", "high", "temporary provider outage", "Remove stale parent NS delegation or restore hosted zone", E_NONE, "active_multi"),
+    R("WDNS-TAKEOVER-003", "Dangling MX target", "takeover", "WSTG-CONF-10/RFC7505", "OWASP/CSA", "high", "Null-MX 0 . is valid", "Remove unused MX or publish Null-MX (0 .)", E_NONE, "active_single"),
+    R("WDNS-SPLIT-001", "Split-horizon internal domain leak", "privacy_leak", "CIS-BIND/OWASP-A05", "CIS/OWASP", "high", "VPN/lab resolver misclassified as public", "Segregate public/private views and restrict external ACLs", E_INTERNAL, "active_single"),
+    R("WDNS-EMAIL-009", "BIMI with missing or p=none DMARC", "email_dns", "BIMI/RFC9989", "RFC/OWASP", "low", "rollout transition", "Enforce DMARC p=quarantine or p=reject before relying on BIMI", E_NONE, "active_single"),
+    R("WDNS-EMAIL-010", "DMARCbis policy enforcement readiness", "email_dns", "RFC9989/RFC9990", "IETF", "medium", "parked domain with Null-MX", "Upgrade from RFC 7489 assumptions to DMARCbis (RFC 9989)", E_DMARC, "active_single"),
+    R("WDNS-CAA-001", "Missing or permissive CAA record", "email_dns", "RFC8659/RFC8657", "OWASP ASVS", "medium", "subdomain inherits parent CAA", "Publish CAA issue/issuewild restrictions and optional iodef", E_CAA, "active_single"),
+    R("WDNS-WILDCARD-001", "Catch-all wildcard DNS record", "wildcard", "RFC4592/WSTG-CONF-10", "OWASP", "medium", "intentional multi-tenant SaaS wildcard", "Prefer explicit records; tighten cookie scope, CSP, and CORS", E_WILD, "active_single"),
+    R("WDNS-IDN-001", "IDN/Punycode homograph candidate", "privacy_leak", "RFC5891", "OWASP", "medium", "legitimate IDN domains", "Monitor xn-- lookalikes and inspect mixed-script labels", E_IDN, "active_single"),
 };
 
+std::string to_lower_copy(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return s;
+}
+
+std::string trim_trailing_dots(std::string s) {
+    while (!s.empty() && s.back() == '.') s.pop_back();
+    return s;
+}
+
+bool parse_ipv4(const std::string& ip, uint8_t out[4]) {
+    int parts = 0;
+    size_t i = 0;
+    while (parts < 4) {
+        if (i >= ip.size() || !std::isdigit(static_cast<unsigned char>(ip[i]))) return false;
+        int val = 0;
+        int digits = 0;
+        while (i < ip.size() && std::isdigit(static_cast<unsigned char>(ip[i]))) {
+            val = val * 10 + (ip[i] - '0');
+            if (val > 255) return false;
+            ++digits;
+            ++i;
+        }
+        if (digits == 0) return false;
+        out[parts++] = static_cast<uint8_t>(val);
+        if (parts < 4) {
+            if (i >= ip.size() || ip[i] != '.') return false;
+            ++i;
+        }
+    }
+    return i == ip.size();
+}
+
+bool ends_with_label(const std::string& name, const std::string& suffix) {
+    if (name.size() < suffix.size()) return false;
+    if (name.compare(name.size() - suffix.size(), suffix.size(), suffix) != 0) return false;
+    return name.size() == suffix.size() || name[name.size() - suffix.size() - 1] == '.';
+}
+
+bool has_label_exact(const std::string& name, const std::string& label) {
+    size_t start = 0;
+    while (start <= name.size()) {
+        size_t dot = name.find('.', start);
+        size_t end = (dot == std::string::npos) ? name.size() : dot;
+        if (end - start == label.size() && name.compare(start, label.size(), label) == 0) return true;
+        if (dot == std::string::npos) break;
+        start = dot + 1;
+    }
+    return false;
+}
+
 } // namespace
+
+const char* stage_from_kind(const std::string& kind) {
+    if (kind == "CONFIRMED" || kind == "CONFIRMED_ATTACK" || kind == "CONFIRMED_BY_VALIDATION") return "CONFIRMED";
+    if (kind == "FINDING") return "FINDING";
+    if (kind == "ANOMALY" || kind == "SUSPICIOUS") return "ANOMALY";
+    if (kind == "INCONCLUSIVE") return "INCONCLUSIVE";
+    return "OBSERVATION";
+}
+
+bool is_rebinding_or_metadata_ip(const std::string& ip, uint32_t ttl) {
+    std::string s = to_lower_copy(ip);
+    // Strip IPv4-mapped IPv6 prefix ::ffff:
+    if (s.rfind("::ffff:", 0) == 0) s = s.substr(7);
+
+    uint8_t v4[4] = {0, 0, 0, 0};
+    if (parse_ipv4(s, v4)) {
+        // Loopback 127.0.0.0/8, unspecified 0.0.0.0, link-local / cloud metadata 169.254.0.0/16.
+        if (v4[0] == 127) return true;
+        if (v4[0] == 0 && v4[1] == 0 && v4[2] == 0 && v4[3] == 0) return true;
+        if (v4[0] == 169 && v4[1] == 254) return true;
+        // RFC 1918 combined with low TTL (<= 30 s) indicates DNS rebinding risk.
+        bool rfc1918 = (v4[0] == 10) ||
+                       (v4[0] == 172 && v4[1] >= 16 && v4[1] <= 31) ||
+                       (v4[0] == 192 && v4[1] == 168);
+        if (rfc1918 && ttl <= 30) return true;
+        return false;
+    }
+
+    // IPv6 loopback (::1), unspecified (::), link-local (fe80::/10), and low-TTL ULA (fc00::/7).
+    if (s == "::1" || s == "0:0:0:0:0:0:0:1" || s == "::" || s == "0:0:0:0:0:0:0:0") return true;
+    if (s.size() >= 4 && s[0] == 'f' && s[1] == 'e') {
+        char c = s[2];
+        if (c == '8' || c == '9' || c == 'a' || c == 'b') return true;
+    }
+    if (ttl <= 30 && s.size() >= 2 && s[0] == 'f' && (s[1] == 'c' || s[1] == 'd')) return true;
+    return false;
+}
+
+bool is_internal_leak_name(const std::string& qname) {
+    std::string q = trim_trailing_dots(to_lower_copy(qname));
+    if (q.empty()) return false;
+
+    static const char* kPrivateSuffixes[] = {
+        "internal", "corp", "local", "lan", "home.arpa",
+        "intranet", "private", "localdomain"
+    };
+    for (const char* sfx : kPrivateSuffixes) {
+        if (ends_with_label(q, sfx)) return true;
+    }
+
+    static const char* kAdPrefixes[] = {
+        "_ldap._tcp.", "_kerberos._tcp.", "_gc._tcp.", "_msdcs."
+    };
+    for (const char* pfx : kAdPrefixes) {
+        if (q.find(pfx) != std::string::npos) return true;
+    }
+
+    // Exact label check for common internal/non-prod naming leaks (avoids matching "contest.com").
+    if (has_label_exact(q, "internal") || has_label_exact(q, "intranet") ||
+        has_label_exact(q, "corp") || has_label_exact(q, "staging") ||
+        has_label_exact(q, "dev") || has_label_exact(q, "test")) {
+        return true;
+    }
+    return false;
+}
+
+bool is_idn_punycode_risk(const std::string& qname) {
+    std::string q = trim_trailing_dots(to_lower_copy(qname));
+    if (q.empty()) return false;
+    for (unsigned char c : q) {
+        if (c >= 0x80) return true;
+    }
+    size_t start = 0;
+    while (start <= q.size()) {
+        size_t dot = q.find('.', start);
+        size_t end = (dot == std::string::npos) ? q.size() : dot;
+        if (end - start >= 4 && q.compare(start, 4, "xn--") == 0) return true;
+        if (dot == std::string::npos) break;
+        start = dot + 1;
+    }
+    return false;
+}
+
+// Conservative heuristic: flags well-known cloud/SaaS CNAME suffixes for further NXDOMAIN/ownership
+// review (ANOMALY/SUSPICIOUS only — never claims subdomain takeover without verification).
+bool is_dangling_cloud_cname_hint(const std::string& cname_target) {
+    std::string t = trim_trailing_dots(to_lower_copy(cname_target));
+    if (t.empty()) return false;
+
+    static const char* kCloudSuffixes[] = {
+        "s3.amazonaws.com",
+        "elasticbeanstalk.com",
+        "azurewebsites.net",
+        "trafficmanager.net",
+        "cloudapp.azure.com",
+        "cloudapp.net",
+        "blob.core.windows.net",
+        "github.io",
+        "herokuapp.com",
+        "herokudns.com",
+        "netlify.app",
+        "vercel.app",
+        "pages.dev",
+        "myshopify.com",
+        "zendesk.com",
+        "surge.sh",
+        "bitbucket.io",
+        "gitlab.io",
+        "pantheonsite.io",
+        "ghost.io",
+        "readme.io",
+        "statuspage.io"
+    };
+    for (const char* sfx : kCloudSuffixes) {
+        if (ends_with_label(t, sfx)) return true;
+    }
+    // AWS S3 regional website endpoints: *.s3-website-<region>.amazonaws.com or *.s3-website.<region>.amazonaws.com
+    if (ends_with_label(t, "amazonaws.com") &&
+        (t.find(".s3-website-") != std::string::npos || t.find(".s3-website.") != std::string::npos)) {
+        return true;
+    }
+    return false;
+}
+
+std::vector<ThreatFinding> evaluate_email_policy_signals(bool has_spf,
+                                                         const std::string& dmarc_policy,
+                                                         bool has_mta_sts,
+                                                         bool has_tls_rpt,
+                                                         bool has_bimi) {
+    std::vector<ThreatFinding> out;
+    auto push = [&](const char* rule_id, const char* kind, const char* conf,
+                    const char* strength, const std::string& detail) {
+        ThreatFinding f;
+        f.rule_id = rule_id;
+        f.kind = kind;
+        f.confidence = conf;
+        f.evidence_strength = strength;
+        f.detail = detail;
+        f.stage = stage_from_kind(kind);
+        f.telemetry_mode = "active_single";
+        out.push_back(std::move(f));
+    };
+
+    if (!has_spf) {
+        push("WDNS-EMAIL-001", "ANOMALY", "high", "moderate", "SPF record (v=spf1) missing");
+    } else {
+        push("WDNS-EMAIL-001", "OBSERVATION", "high", "moderate", "SPF record present");
+    }
+
+    std::string pol = to_lower_copy(dmarc_policy);
+    if (pol.rfind("p=", 0) == 0) pol = pol.substr(2);
+    if (pol.empty()) {
+        push("WDNS-EMAIL-004", "ANOMALY", "high", "moderate", "DMARC/DMARCbis policy missing");
+    } else if (pol == "none") {
+        push("WDNS-EMAIL-005", "ANOMALY", "medium", "moderate", "DMARC policy is p=none (monitoring only, not enforced)");
+    } else if (pol == "quarantine" || pol == "reject") {
+        push("WDNS-EMAIL-004", "OBSERVATION", "high", "moderate", "DMARC policy enforced: p=" + pol);
+    } else {
+        push("WDNS-EMAIL-004", "INCONCLUSIVE", "low", "weak", "unrecognized DMARC policy: " + pol);
+    }
+
+    if (!has_mta_sts || !has_tls_rpt) {
+        std::string missing;
+        if (!has_mta_sts) missing += "MTA-STS";
+        if (!has_mta_sts && !has_tls_rpt) missing += ", ";
+        if (!has_tls_rpt) missing += "TLS-RPT";
+        push("WDNS-EMAIL-008", "ANOMALY", "high", "moderate", "Missing inbound SMTP TLS record(s): " + missing);
+    } else {
+        push("WDNS-EMAIL-008", "OBSERVATION", "high", "moderate", "Both MTA-STS and TLS-RPT signals present");
+    }
+
+    if (has_bimi) {
+        bool dmarc_enforced = (pol == "quarantine" || pol == "reject");
+        if (!dmarc_enforced) {
+            push("WDNS-EMAIL-009", "ANOMALY", "medium", "moderate",
+                 "BIMI present while DMARC is missing or p=none (mailbox providers require quarantine/reject)");
+        } else {
+            push("WDNS-EMAIL-009", "OBSERVATION", "high", "moderate",
+                 "BIMI present with enforced DMARC policy (p=" + pol + ")");
+        }
+    }
+
+    return out;
+}
 
 const std::vector<ThreatRule>& threat_catalog() {
     static std::vector<ThreatRule> v(std::begin(kRules), std::end(kRules));
@@ -269,6 +521,7 @@ void print_threat_info(const std::string& id) {
               << "\n  rfc: " << r->rfc << "\n  ref: " << r->vendor
               << "\n  severity: " << r->severity << "\n  false_positives: " << r->fp
               << "\n  recommendation: " << r->recommend
+              << "\n  telemetry_mode: " << (r->telemetry_mode ? r->telemetry_mode : "active_single")
               << "\n  remote_eval: " << (r->eval ? "yes" : "catalog/inconclusive") << "\n";
 }
 
@@ -317,6 +570,7 @@ ThreatDetectReport run_threat_detect(const std::string& qname) {
     auto txt = engine.query(qname, DNS_TYPE_TXT, "8.8.8.8");
     auto mx = engine.query(qname, DNS_TYPE_MX, "8.8.8.8");
     auto caa = engine.query(qname, DNS_TYPE_CAA, "8.8.8.8");
+    auto cname_o = engine.query(qname, DNS_TYPE_CNAME, "8.8.8.8");
     auto dmarc = engine.query("_dmarc." + qname, DNS_TYPE_TXT, "8.8.8.8");
     auto wild = engine.query("whitedns-wild-tax." + qname, DNS_TYPE_A, "8.8.8.8");
     auto nx = engine.query("whitedns-nx-tax." + qname, DNS_TYPE_A, "8.8.8.8");
@@ -331,8 +585,20 @@ ThreatDetectReport run_threat_detect(const std::string& qname) {
         as.insert(r.value);
         any_a = true;
         if (min_ttl == 0 || r.ttl < min_ttl) min_ttl = r.ttl;
-        if (r.value.rfind("10.", 0) == 0 || r.value.rfind("192.168.", 0) == 0 || r.value.rfind("127.", 0) == 0)
+        if (is_rebinding_or_metadata_ip(r.value, r.ttl) ||
+            r.value.rfind("10.", 0) == 0 || r.value.rfind("192.168.", 0) == 0 || r.value.rfind("127.", 0) == 0)
             priv = true;
+    }
+    std::vector<std::string> cname_hints;
+    for (const auto& r : cname_o.message.answers) {
+        if (r.type == DNS_TYPE_CNAME && is_dangling_cloud_cname_hint(r.value)) {
+            cname_hints.push_back(r.value);
+        }
+    }
+    for (const auto& r : a.message.answers) {
+        if (r.type == DNS_TYPE_CNAME && is_dangling_cloud_cname_hint(r.value)) {
+            cname_hints.push_back(r.value);
+        }
     }
     int spf_n = 0;
     bool spf_all_plus = false;
@@ -357,10 +623,8 @@ ThreatDetectReport run_threat_detect(const std::string& qname) {
         if (r.value.rfind("v=DMARC1", 0) == 0) dmarc_v = r.value;
     bool wild_hit = wild.message.flags.rcode == 0 && !wild.message.answers.empty();
     bool nx_ok = nx.message.flags.rcode == 3;
-    std::string qlow = qname;
-    std::transform(qlow.begin(), qlow.end(), qlow.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    bool internal = qlow.find(".internal") != std::string::npos || qlow.find("staging.") == 0 ||
-                    qlow.find("dev.") == 0 || qlow.find("test.") == 0;
+    bool internal = is_internal_leak_name(qname);
+    bool idn_risk = is_idn_punycode_risk(qname);
 
     auto add = [&](const ThreatRule& rule, const char* kind, const char* conf, const char* str, const std::string& d) {
         ThreatFinding f;
@@ -369,6 +633,8 @@ ThreatDetectReport run_threat_detect(const std::string& qname) {
         f.confidence = conf;
         f.evidence_strength = str;
         f.detail = d;
+        f.stage = stage_from_kind(kind);
+        f.telemetry_mode = rule.telemetry_mode ? rule.telemetry_mode : "active_single";
         report.findings.push_back(f);
         report.evaluated++;
     };
@@ -455,6 +721,18 @@ ThreatDetectReport run_threat_detect(const std::string& qname) {
             case E_INTERNAL:
                 add(rule, internal ? "FINDING" : "OBSERVATION", "low", "weak",
                     internal ? "name matches staging/dev/test/internal policy" : "no internal-pattern on apex");
+                break;
+            case E_IDN:
+                add(rule, idn_risk ? "ANOMALY" : "OBSERVATION", idn_risk ? "medium" : "high", "moderate",
+                    idn_risk ? "Punycode (xn--) or non-ASCII label detected — inspect for homograph risk" : "ASCII-only domain labels");
+                break;
+            case E_TAKEOVER_CNAME:
+                if (!cname_hints.empty()) {
+                    add(rule, "ANOMALY", "low", "weak",
+                        "cloud/SaaS CNAME hint=" + cname_hints.front() + " (requires NXDOMAIN/ownership check; not confirmed takeover)");
+                } else {
+                    add(rule, "OBSERVATION", "medium", "weak", "no dangling cloud/SaaS CNAME suffix hint observed");
+                }
                 break;
             default:
                 report.inconclusive++;

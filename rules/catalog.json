@@ -32,6 +32,166 @@
       "description": "CNAME target does not resolve.",
       "remediation": "Remove or retarget the dangling CNAME.",
       "references": ["RFC1034", "RFC1912"]
+    },
+    {
+      "id": "WDNS-TAKEOVER-001",
+      "version": 1,
+      "severity": "high",
+      "confidence": "medium",
+      "class": "SUSPICIOUS",
+      "description": "CNAME points to a known third-party cloud/SaaS suffix that may be dangling or unallocated.",
+      "remediation": "Remove dangling CNAME records before decommissioning cloud resources; prefer Route 53 Alias records or TXT ownership verification.",
+      "references": ["WSTG-CONF-10", "NIST-SP-800-81r3", "CSA-DNS"]
+    },
+    {
+      "id": "WDNS-TAKEOVER-002",
+      "version": 1,
+      "severity": "high",
+      "confidence": "high",
+      "class": "FINDING",
+      "description": "Delegated subdomain NS record resolves to NXDOMAIN, REFUSED, or SERVFAIL across parent delegation.",
+      "remediation": "Remove stale NS delegation at the parent zone or restore the authoritative hosted zone.",
+      "references": ["WSTG-CONF-10", "RFC1034", "RFC2182"]
+    },
+    {
+      "id": "WDNS-TAKEOVER-003",
+      "version": 1,
+      "severity": "high",
+      "confidence": "medium",
+      "class": "SUSPICIOUS",
+      "description": "MX target hostname resolves to NXDOMAIN or a deprovisioned SaaS mail/ticketing domain (Null-MX 0 . excluded).",
+      "remediation": "Remove unused MX records or publish a Null-MX (0 .) record for non-sending domains.",
+      "references": ["WSTG-CONF-10", "RFC7505", "CSA-DNS"]
+    },
+    {
+      "id": "WDNS-REBIND-001",
+      "version": 1,
+      "severity": "high",
+      "confidence": "high",
+      "class": "FINDING",
+      "description": "Publicly queried domain resolves A/AAAA to loopback, unspecified, link-local, or cloud metadata IP (e.g., 169.254.169.254).",
+      "remediation": "Remove public records pointing to internal/metadata addresses and enforce SSRF IP pinning preserving Host, TLS SNI, and cert checks.",
+      "references": ["OWASP-SSRF-CS", "OWASP-API7-2023", "RFC1918"]
+    },
+    {
+      "id": "WDNS-REBIND-002",
+      "version": 1,
+      "severity": "medium",
+      "confidence": "medium",
+      "class": "SUSPICIOUS",
+      "description": "Public hostname resolves to an RFC 1918 private address combined with ultra-low TTL (<= 30 s).",
+      "remediation": "Verify whether split-horizon leakage is unintended; raise TTL where appropriate and enforce client-side IP pinning.",
+      "references": ["OWASP-SSRF-CS", "OWASP-A10-2021", "RFC1918"]
+    },
+    {
+      "id": "WDNS-SPLIT-001",
+      "version": 1,
+      "severity": "high",
+      "confidence": "high",
+      "class": "FINDING",
+      "description": "Public DNS exposes internal-only RFC 1918 addresses, private TLDs (.internal, .corp, .local), or internal AD SRV names.",
+      "remediation": "Segregate public and private DNS views/zones; bind private hosted zones strictly to authorized VPCs and restrict external ACLs.",
+      "references": ["CIS-BIND", "OWASP-A05-2021", "OWASP-API9-2023"]
+    },
+    {
+      "id": "WDNS-EMAIL-001",
+      "version": 1,
+      "severity": "medium",
+      "confidence": "high",
+      "class": "ANOMALY",
+      "description": "Active MX domain lacks a _dmarc TXT record or publishes p=none without DMARC/DMARCbis enforcement.",
+      "remediation": "Publish _dmarc TXT policy and progress from p=none to p=quarantine/reject per DMARCbis guidance.",
+      "references": ["RFC9989", "RFC7489", "NIST-SP-800-81r3", "OWASP-ASVS"]
+    },
+    {
+      "id": "WDNS-EMAIL-002",
+      "version": 1,
+      "severity": "medium",
+      "confidence": "high",
+      "class": "ANOMALY",
+      "description": "SPF TXT record is missing, duplicated, uses +all, or exceeds the 10 DNS lookup limit.",
+      "remediation": "Consolidate to a single v=spf1 record terminating in -all or ~all and keep DNS lookups <= 10.",
+      "references": ["RFC7208", "NIST-SP-800-81r3"]
+    },
+    {
+      "id": "WDNS-EMAIL-003",
+      "version": 1,
+      "severity": "low",
+      "confidence": "high",
+      "class": "ANOMALY",
+      "description": "Active MX domain lacks _mta-sts (MTA-STS) or _smtp._tls (TLS-RPT) TXT records for inbound SMTP TLS hardening.",
+      "remediation": "Publish _mta-sts (testing then enforce) with HTTPS policy and _smtp._tls for daily TLS failure reporting.",
+      "references": ["RFC8461", "RFC8460", "OWASP-TLS-CS"]
+    },
+    {
+      "id": "WDNS-EMAIL-004",
+      "version": 1,
+      "severity": "low",
+      "confidence": "medium",
+      "class": "ANOMALY",
+      "description": "BIMI record is present while DMARC policy is missing or set to p=none.",
+      "remediation": "Enforce DMARC policy (p=quarantine or p=reject) before relying on BIMI brand indicators.",
+      "references": ["BIMI", "RFC9989", "RFC7489"]
+    },
+    {
+      "id": "WDNS-CAA-001",
+      "version": 1,
+      "severity": "medium",
+      "confidence": "high",
+      "class": "ANOMALY",
+      "description": "Apex domain lacks a CAA record or allows unconstrained certificate issuance without issue/issuewild restrictions.",
+      "remediation": "Publish CAA records listing authorized CAs (issue/issuewild) and an optional iodef reporting URI.",
+      "references": ["RFC8659", "RFC8657", "OWASP-ASVS"]
+    },
+    {
+      "id": "WDNS-WILDCARD-001",
+      "version": 1,
+      "severity": "medium",
+      "confidence": "medium",
+      "class": "ANOMALY",
+      "description": "Randomized non-existent subdomain resolves to an A/AAAA/CNAME instead of NXDOMAIN, indicating a catch-all wildcard record.",
+      "remediation": "Replace broad wildcards with explicit records where feasible; restrict cookie scope, CSP, and CORS policies.",
+      "references": ["WSTG-CONF-10", "OWASP-A05-2021", "OWASP-API8-2023", "RFC4592"]
+    },
+    {
+      "id": "WDNS-IDN-001",
+      "version": 1,
+      "severity": "medium",
+      "confidence": "medium",
+      "class": "SUSPICIOUS",
+      "description": "Query or zone contains Punycode label (xn--) or non-ASCII characters representing an IDN homograph candidate.",
+      "remediation": "Monitor newly registered xn-- lookalikes and inspect mixed-script Punycode labels against protected brand allowlists.",
+      "references": ["RFC5891", "OWASP-A05-2021"]
+    },
+    {
+      "id": "WDNS-POISON-001",
+      "version": 1,
+      "severity": "critical",
+      "confidence": "high",
+      "class": "FINDING",
+      "description": "Divergent answers across resolvers combined with DNSSEC validation failure and authoritative mismatch.",
+      "remediation": "Validate resolver integrity, verify upstream delegation, and enforce DNSSEC validation.",
+      "references": ["RFC4035", "RFC5452"]
+    },
+    {
+      "id": "WDNS-C2-001",
+      "version": 1,
+      "severity": "high",
+      "confidence": "medium",
+      "class": "SUSPICIOUS",
+      "description": "Passive telemetry indicates anomalous DNS transport patterns consistent with covert C2.",
+      "remediation": "Inspect originating host, correlate with endpoint telemetry, and restrict unauthorized external resolvers.",
+      "references": ["MITRE-TA0011", "RFC1035"]
+    },
+    {
+      "id": "WDNS-DGA-001",
+      "version": 1,
+      "severity": "medium",
+      "confidence": "low",
+      "class": "SUSPICIOUS",
+      "description": "Elevated NXDOMAIN ratio from a single source suggests potential dynamic resolution.",
+      "remediation": "Review client process activity and check resolved domains against threat intelligence feeds.",
+      "references": ["MITRE-TA0011", "RFC2308"]
     }
   ]
 }

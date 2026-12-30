@@ -16,9 +16,13 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <winsock2.h>
 #include <ws2tcpip.h>
 using socket_t = SOCKET;
+constexpr socket_t invalid_socket_value = INVALID_SOCKET;
 #else
 #include <arpa/inet.h>
 #include <netdb.h>
@@ -76,7 +80,7 @@ struct CountMin {
     }
     uint32_t est(uint32_t h) const {
         uint32_t m = cell[0][h & 31];
-        for (int r = 1; r < 4; ++r) m = std::min(m, cell[r][(h >> (r * 5)) & 31]);
+        for (int r = 1; r < 4; ++r) m = (std::min)(m, cell[r][(h >> (r * 5)) & 31]);
         return m;
     }
 };
@@ -213,7 +217,7 @@ AxfrReport stream_axfr(const std::string& qname, const std::string& server) {
         recv_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - r0).count();
         auto t0 = std::chrono::steady_clock::now();
         r.messages++;
-        r.peak_bytes = std::max(r.peak_bytes, static_cast<int>(n));
+        r.peak_bytes = (std::max)(r.peak_bytes, static_cast<int>(n));
         uint16_t an = static_cast<uint16_t>((pkt[6] << 8) | pkt[7]);
         uint16_t rcode = pkt[3] & 0x0f;
         if (rcode == 5) { r.refused = true; r.note = "refused"; break; }

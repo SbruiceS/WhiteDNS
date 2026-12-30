@@ -24,11 +24,16 @@ struct PoisonReport {
     bool gate_resolver = false;
     bool gate_dnssec = false;
     bool gate_aa = false;
+    double slash24_overlap = 1.0;          // min pairwise IPv4 /24 Jaccard across resolvers
+    bool cdn_geo_steering_likely = false;  // disjoint IPs that share IPv4 /24 prefixes
+    bool sinkhole_match = false;           // answer matches authorized RPZ/sinkhole IP
     std::vector<std::string> aa_sets;
     std::vector<PoisonFinding> findings;
 };
 
-PoisonReport run_poison_classifier(const std::string& qname, const std::vector<std::string>& resolvers);
+PoisonReport run_poison_classifier(const std::string& qname,
+                                   const std::vector<std::string>& resolvers,
+                                   const std::vector<std::string>& authorized_sinkhole_ips = {});
 void print_poison_classifier(const PoisonReport& report);
 
 } // namespace core
