@@ -63,6 +63,7 @@ add_executable(whitedns
   src/core/PassiveIngest.cpp
   src/core/ThreatIntelSync.cpp
   src/core/AdvancedGraphTda.cpp
+  src/core/FabricMath.cpp
 )
 
 target_include_directories(whitedns PRIVATE include)
@@ -153,6 +154,7 @@ add_library(whitedns_core STATIC
   src/core/PassiveIngest.cpp
   src/core/ThreatIntelSync.cpp
   src/core/AdvancedGraphTda.cpp
+  src/core/FabricMath.cpp
   src/DnsClient.cpp
 )
 target_include_directories(whitedns_core PUBLIC
@@ -227,6 +229,9 @@ target_link_libraries(whitedns_test_threat_intel_sync PRIVATE whitedns_core)
 add_executable(whitedns_test_advanced_graph_tda tests/test_advanced_graph_tda.cpp)
 target_link_libraries(whitedns_test_advanced_graph_tda PRIVATE whitedns_core)
 
+add_executable(whitedns_test_fabric_math tests/test_fabric_math.cpp)
+target_link_libraries(whitedns_test_fabric_math PRIVATE whitedns_core)
+
 if(WIN32)
   target_link_libraries(whitedns PRIVATE ws2_32 winhttp)
   target_link_libraries(whitedns_test_wire PRIVATE ws2_32)
@@ -256,6 +261,7 @@ if(BUILD_TESTING)
   add_test(NAME whitedns_passive_ingest COMMAND whitedns_test_passive_ingest)
   add_test(NAME whitedns_threat_intel_sync COMMAND whitedns_test_threat_intel_sync)
   add_test(NAME whitedns_advanced_graph_tda COMMAND whitedns_test_advanced_graph_tda)
+  add_test(NAME whitedns_fabric_math COMMAND whitedns_test_fabric_math)
 
   if(WHITEDNS_ENABLE_NETWORK_TESTS)
     foreach(domain IN ITEMS google.com facebook.com microsoft.com)

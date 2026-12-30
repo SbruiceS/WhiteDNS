@@ -11,6 +11,7 @@
 #include "whitedns/core/DnsKnowledgeGraph.h"
 #include "whitedns/core/DnsMath.h"
 #include "whitedns/core/DnssecPath.h"
+#include "whitedns/core/FabricMath.h"
 #include "whitedns/core/FaultReport.h"
 #include "whitedns/core/GraphIntel.h"
 #include "whitedns/core/LiveRuntime.h"
