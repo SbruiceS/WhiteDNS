@@ -1424,16 +1424,15 @@ FrameworkAuditReport run_framework_audit(const std::string& domain,
     // RFC-DNSSEC-025: DNSSEC-validating resolver sanity note (DO=1, AD flag / RRSIG check).
     {
         bool zone_dnssec_material = false;
+        const std::string domain_lc = to_lower_ascii(trim_trailing_dot(domain));
         for (const auto& q : report.queries) {
-            auto check_recs = [&](const std::vector<DnsRecord>& recs) {
-                for (const auto& rec : recs) {
-                    if (rec.type == DNS_TYPE_DS || rec.type == DNS_TYPE_DNSKEY) {
-                        zone_dnssec_material = true;
-                    }
+            if (to_lower_ascii(trim_trailing_dot(q.domain)) != domain_lc) continue;
+            if (q.error || q.rcode != 0) continue;
+            for (const auto& rec : q.answers) {
+                if (rec.type == DNS_TYPE_DS || rec.type == DNS_TYPE_DNSKEY) {
+                    zone_dnssec_material = true;
                 }
-            };
-            check_recs(q.answers);
-            check_recs(q.authority);
+            }
         }
 
         const std::string probe_resolver = servers.front();
@@ -1517,12 +1516,30 @@ FrameworkAuditReport run_framework_audit(const std::string& domain,
         report.findings.push_back(f);
     }
 
+    // Deduplicate overlapping control-group findings so related checks
+    // (e.g., RFC-CAA-010 + RFC-CAA-024, SANS-DNSSEC-009 + RFC-DNSSEC-025)
+    // do not double-charge fault_score while preserving every finding ID.
+    auto scoring_group = [](const std::string& id) -> std::string {
+        if (id == "RFC-CAA-010" || id == "RFC-CAA-024") return "control:caa";
+        if (id == "SANS-DNSSEC-009" || id == "RFC-DNSSEC-025") return "control:dnssec";
+        if (id == "RFC-AXFR-014" || id == "RFC-AXFR-019") return "control:axfr";
+        if (id == "RFC-CNAME-017" || id == "RFC-CNAME-018") return "control:cname";
+        if (id == "RFC-MAILAUTH-005" || id == "RFC-DMARCBIS-023") return "control:dmarc";
+        return id;
+    };
+    std::map<std::string, int> group_max_points;
+    for (const auto& f : report.findings) {
+        std::string g = scoring_group(f.finding_id);
+        int pts = severity_points(f.severity, f.status);
+        auto it = group_max_points.find(g);
+        if (it == group_max_points.end() || pts > it->second) {
+            group_max_points[g] = pts;
+        }
+    }
     int score = 0;
-    for (const auto& f : report.findings) score += severity_points(f.severity, f.status);
+    for (const auto& kv : group_max_points) score += kv.second;
     report.fault_score = std::max(0, std::min(score, 100));
-    if (report.fault_score >= 60) report.posture = "exposed";
-    else if (report.fault_score >= 30) report.posture = "degraded";
-    else report.posture = "resilient";
+    report.posture = posture_from_score(report.fault_score);
     return report;
 }
 
