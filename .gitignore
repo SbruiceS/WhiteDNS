@@ -7,3 +7,5 @@ gui-rs/target/
 labs/artifacts/
 labs/clab-*/
 labs/wdlab-*/
+__pycache__/
+*.pyc
