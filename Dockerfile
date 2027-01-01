@@ -1,6 +1,6 @@
 # Multi-stage WhiteDNS build (Ubuntu 22.04)
 # pin @sha256:<digest> via Dependabot/CI for immutable reproducible builds.
-FROM ubuntu:22.04 AS builder
+FROM ubuntu:26.04 AS builder
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -22,7 +22,7 @@ RUN cmake -B build -DCMAKE_BUILD_TYPE=Release -DWHITEDNS_RELEASE=ON \
 
 # Minimal non-root runtime image (runtime shared libraries only)
 # pin @sha256:<digest> via Dependabot/CI for immutable reproducible builds.
-FROM ubuntu:22.04 AS runtime
+FROM ubuntu:26.04 AS runtime
 
 ENV DEBIAN_FRONTEND=noninteractive
 
