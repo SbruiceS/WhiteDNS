@@ -1,3 +1,4 @@
+#include "whitedns/core/PathSafe.h"
 #include "whitedns/core/SiemExport.h"
 
 #include <algorithm>
@@ -157,28 +158,35 @@ std::string sanitize_comment(const std::string& s) {
     return out;
 }
 
-// Deterministic RFC 4122-shaped UUID using 128-bit FNV-1a-derived mixing.
+// Deterministic RFC 4122 UUIDv5-shaped identifier derived from SHA-256.
 std::string deterministic_uuid(const std::string& input) {
-    uint64_t h1 = 14695981039346656037ULL;
-    uint64_t h2 = 0xcbf29ce484222325ULL ^ 0x9e3779b97f4a7c15ULL;
-    for (unsigned char c : input) {
-        h1 ^= c;
-        h1 *= 1099511628211ULL;
-        h2 ^= static_cast<uint64_t>(c) + 0x9e3779b97f4a7c15ULL + (h2 << 6) + (h2 >> 2);
-        h2 *= 1099511628211ULL;
-    }
-    // Set UUID v4 version nibble and RFC 4122 variant bits.
-    h1 = (h1 & 0xffffffffffff0fffULL) | 0x0000000000004000ULL;
-    h2 = (h2 & 0x3fffffffffffffffULL) | 0x8000000000000000ULL;
+    auto hash = sha256_bytes_standalone("whitedns.uuidv5:" + input);
+    // Set RFC 4122 version 5 nibble (0x50) and variant bits (0x80).
+    hash[6] = static_cast<uint8_t>((hash[6] & 0x0fu) | 0x50u);
+    hash[8] = static_cast<uint8_t>((hash[8] & 0x3fu) | 0x80u);
 
-    std::ostringstream out;
-    out << std::hex << std::setfill('0')
-        << std::setw(8) << static_cast<uint32_t>(h1 >> 32) << "-"
-        << std::setw(4) << static_cast<uint16_t>((h1 >> 16) & 0xffffu) << "-"
-        << std::setw(4) << static_cast<uint16_t>(h1 & 0xffffu) << "-"
-        << std::setw(4) << static_cast<uint16_t>(h2 >> 48) << "-"
-        << std::setw(12) << (h2 & 0x0000ffffffffffffULL);
-    return out.str();
+    static constexpr char kHex[] = "0123456789abcdef";
+    std::string out;
+    out.reserve(36);
+    for (size_t i = 0; i < 16u; ++i) {
+        if (i == 4u || i == 6u || i == 8u || i == 10u) out.push_back('-');
+        out.push_back(kHex[(hash[i] >> 4) & 0x0fu]);
+        out.push_back(kHex[hash[i] & 0x0fu]);
+    }
+    return out;
+}
+
+std::string event_correlation_seed(const SiemEvent& ev) {
+    std::ostringstream seed;
+    seed << ev.timestamp << "|" << ev.resolver << "|" << ev.transport << "|"
+         << ev.qname << "|" << ev.qtype_name << "|" << ev.rcode << "|"
+         << ev.rule_id << "|" << ev.stage;
+    return seed.str();
+}
+
+std::string deterministic_trace_id(const SiemEvent& ev) {
+    return sha256_hex_standalone("whitedns.trace:" + ev.timestamp + "|" + ev.qname + "|" + ev.resolver)
+        .substr(0, 32);
 }
 
 bool parse_ipv4(const std::string& text, uint32_t& out) {
@@ -313,8 +321,14 @@ bool match_domain_pattern(const std::string& domain_norm, const std::string& pat
 std::string format_zeek_dns_json(const SiemEvent& ev) {
     std::ostringstream out;
     double rtt_sec = ev.rtt_ms / 1000.0;
+    const std::string event_id = deterministic_uuid(event_correlation_seed(ev));
+    const std::string trace_id = deterministic_trace_id(ev);
+    const std::string safe_ede = redact_secrets_strict(ev.ede_text);
     out << "{"
-        << "\"ts\":" << json_string(ev.timestamp)
+        << "\"schema_version\":\"1.0\""
+        << ",\"event_id\":" << json_string(event_id)
+        << ",\"trace_id\":" << json_string(trace_id)
+        << ",\"ts\":" << json_string(ev.timestamp)
         << ",\"id.resp_h\":" << json_string(ev.resolver)
         << ",\"proto\":" << json_string(ev.transport)
         << ",\"query\":" << json_string(ev.qname)
@@ -328,7 +342,7 @@ std::string format_zeek_dns_json(const SiemEvent& ev) {
     } else {
         out << ",\"wdns_ede_code\":null";
     }
-    out << ",\"wdns_ede_text\":" << json_string(ev.ede_text)
+    out << ",\"wdns_ede_text\":" << json_string(safe_ede)
         << ",\"wdns_stage\":" << json_string(ev.stage)
         << ",\"wdns_telemetry_mode\":" << json_string(ev.telemetry_mode)
         << ",\"wdns_confidence\":" << json_string(ev.confidence)
@@ -341,8 +355,14 @@ std::string format_zeek_dns_json(const SiemEvent& ev) {
 std::string format_sigma_json(const SiemEvent& ev) {
     std::ostringstream out;
     const std::string outcome = (ev.rcode == 0) ? "success" : "failure";
+    const std::string event_id = deterministic_uuid(event_correlation_seed(ev));
+    const std::string trace_id = deterministic_trace_id(ev);
+    const std::string safe_ede = redact_secrets_strict(ev.ede_text);
     out << "{"
-        << "\"@timestamp\":" << json_string(ev.timestamp)
+        << "\"schema_version\":\"1.0\""
+        << ",\"event_id\":" << json_string(event_id)
+        << ",\"trace_id\":" << json_string(trace_id)
+        << ",\"@timestamp\":" << json_string(ev.timestamp)
         << ",\"dns.question.name\":" << json_string(ev.qname)
         << ",\"dns.question.type\":" << json_string(ev.qtype_name)
         << ",\"dns.response_code\":" << json_string(rcode_name(ev.rcode))
@@ -357,7 +377,7 @@ std::string format_sigma_json(const SiemEvent& ev) {
     } else {
         out << ",\"wdns.ede_code\":null";
     }
-    out << ",\"wdns.ede_text\":" << json_string(ev.ede_text)
+    out << ",\"wdns.ede_text\":" << json_string(safe_ede)
         << ",\"wdns.stage\":" << json_string(ev.stage)
         << ",\"wdns.telemetry_mode\":" << json_string(ev.telemetry_mode)
         << ",\"wdns.confidence\":" << json_string(ev.confidence)

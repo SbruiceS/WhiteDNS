@@ -14,9 +14,15 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
 MODE="${1:-up}"
-CLAB_IMAGE="${CLAB_IMAGE:-ghcr.io/srl-labs/clab:latest}"
+# Keep pinned minor versions in sync with docker-compose.yml / .env.example.
+CLAB_IMAGE="${CLAB_IMAGE:-ghcr.io/srl-labs/clab:0.79.0}"
 SRLINUX_IMAGE="${SRLINUX_IMAGE:-ghcr.io/nokia/srlinux:25.3.3}"
 export CLAB_IMAGE SRLINUX_IMAGE
+
+if ! [[ "$MODE" =~ ^(up|pull|clab|down)$ ]]; then
+  echo "Usage: $0 [up|pull|clab|down]" >&2
+  exit 2
+fi
 
 if ! command -v docker >/dev/null 2>&1; then
   echo "Error: docker is not installed or not on PATH." >&2
@@ -90,8 +96,16 @@ case "$MODE" in
   clab)
     pull_core_images
     if command -v containerlab >/dev/null 2>&1; then
-      sudo containerlab deploy -t "$ROOT_DIR/labs/lab.clab.yml"
+      if [ "$(id -u)" -eq 0 ]; then
+        containerlab deploy -t "$ROOT_DIR/labs/lab.clab.yml"
+      elif command -v sudo >/dev/null 2>&1; then
+        sudo containerlab deploy -t "$ROOT_DIR/labs/lab.clab.yml"
+      else
+        echo "Error: root privileges or sudo required to run 'containerlab deploy'." >&2
+        exit 1
+      fi
     else
+      # Containerlab DooD fallback requires elevated privileges on isolated lab subnets.
       docker run --rm -it --privileged \
         --entrypoint "" \
         --network host \
@@ -100,16 +114,12 @@ case "$MODE" in
         -v /var/run/netns:/var/run/netns \
         -v /etc/hosts:/etc/hosts \
         -v /var/lib/docker/containers:/var/lib/docker/containers \
-        -v "$ROOT_DIR:$ROOT_DIR" \
+        -v "$ROOT_DIR/labs:$ROOT_DIR/labs:ro" \
         -w "$ROOT_DIR" \
         "$CLAB_IMAGE" containerlab deploy -t "$ROOT_DIR/labs/lab.clab.yml"
     fi
     ;;
   down)
     docker compose -f "$ROOT_DIR/docker-compose.yml" down
-    ;;
-  *)
-    echo "Usage: $0 [up|pull|clab|down]" >&2
-    exit 2
     ;;
 esac

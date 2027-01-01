@@ -1,7 +1,5 @@
 # ============================================================
-# WhiteDNS — Advanced Dependency Update Policy
-# Project: WhiteDNS DNS Security & Intelligence Platform
-# Language: C++
+# WhiteDNS — Dependency Update Policy
 # Configuration Version: 2
 # ============================================================
 
@@ -21,6 +19,9 @@ updates:
       time: "06:00"
       timezone: "Asia/Kolkata"
 
+    cooldown:
+      default-days: 7
+
     open-pull-requests-limit: 10
 
     labels:
@@ -39,14 +40,48 @@ updates:
         patterns:
           - "*"
 
-    # Update only the main development branch.
     target-branch: "main"
 
+  # ----------------------------------------------------------
+  # 2. Cargo (Rust GUI) — gui-rs/
+  # ----------------------------------------------------------
+  - package-ecosystem: "cargo"
+    directory: "/gui-rs"
+
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:15"
+      timezone: "Asia/Kolkata"
+
+    cooldown:
+      default-days: 7
+
+    open-pull-requests-limit: 10
+
+    labels:
+      - "dependencies"
+      - "rust"
+      - "supply-chain"
+
+    commit-message:
+      prefix: "build(cargo)"
+      include: "scope"
+
+    rebase-strategy: "auto"
+
+    groups:
+      cargo-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+    target-branch: "main"
 
   # ----------------------------------------------------------
-  # 2. Git Submodules — External Source Dependencies
+  # 3. Docker — Dockerfile / Dockerfile.linux
   # ----------------------------------------------------------
-  - package-ecosystem: "gitsubmodule"
+  - package-ecosystem: "docker"
     directory: "/"
 
     schedule:
@@ -55,15 +90,48 @@ updates:
       time: "06:30"
       timezone: "Asia/Kolkata"
 
+    cooldown:
+      default-days: 7
+
     open-pull-requests-limit: 5
 
     labels:
       - "dependencies"
-      - "git-submodules"
+      - "docker"
       - "supply-chain"
 
     commit-message:
-      prefix: "build(submodules)"
+      prefix: "build(docker)"
+      include: "scope"
+
+    rebase-strategy: "auto"
+
+    target-branch: "main"
+
+  # ----------------------------------------------------------
+  # 4. Docker Compose — Lab & Container Orchestration
+  # ----------------------------------------------------------
+  - package-ecosystem: "docker-compose"
+    directory: "/"
+
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:45"
+      timezone: "Asia/Kolkata"
+
+    cooldown:
+      default-days: 7
+
+    open-pull-requests-limit: 5
+
+    labels:
+      - "dependencies"
+      - "docker-compose"
+      - "supply-chain"
+
+    commit-message:
+      prefix: "build(compose)"
       include: "scope"
 
     rebase-strategy: "auto"

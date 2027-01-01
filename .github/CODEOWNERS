@@ -1,1 +1,21 @@
+# WhiteDNS Code Owners
+# NOTE: Add a second maintainer or dedicated security team (e.g., @SbruiceS/security)
+# when additional collaborators join the repository to enforce independent PR reviews.
+
 * @SbruiceS
+
+# CI/CD pipelines, supply chain, and repository governance
+/.github/workflows/ @SbruiceS
+/.github/dependabot.yml @SbruiceS
+/.github/CODEOWNERS @SbruiceS
+/ci/ @SbruiceS
+/SECURITY.md @SbruiceS
+
+# Containers, Compose orchestration, and Policy-as-Code
+/Dockerfile* @SbruiceS
+/docker-compose.yml @SbruiceS
+/policy/ @SbruiceS
+
+# Native Rust GUI and SOAR automation
+/gui-rs/ @SbruiceS
+/labs/soar/ @SbruiceS

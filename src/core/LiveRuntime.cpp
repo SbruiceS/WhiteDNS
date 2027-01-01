@@ -2,6 +2,7 @@
 
 #include "whitedns/DnsTypes.h"
 #include "whitedns/core/DnsMath.h"
+#include "whitedns/core/PathSafe.h"
 #include "whitedns/core/ResolverEngine.h"
 
 #include <algorithm>
@@ -47,24 +48,29 @@ std::string normalize_domain(std::string d) {
     return d;
 }
 
-std::string sanitize_domain_filename(const std::string& raw) {
-    std::string s = to_lower(trim(raw));
-    std::string out;
-    out.reserve(s.size());
-    for (unsigned char c : s) {
-        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '.') {
-            if (c == '.' && !out.empty() && out.back() == '.') {
-                continue; // collapse ".." to "." to prevent traversal
-            }
-            out.push_back(static_cast<char>(c));
+constexpr size_t kMaxLineBytes = 1024ULL * 1024ULL;      // 1 MiB
+constexpr uint64_t kMaxStateFileBytes = 16ULL * 1024ULL * 1024ULL; // 16 MiB
+constexpr int kMaxJsonDepth = 64;
+constexpr size_t kMaxJsonTokens = 100000u;
+
+bool read_line_capped(std::istream& in, std::string& out, size_t max_bytes, bool& too_long) {
+    out.clear();
+    too_long = false;
+    int ch = in.get();
+    if (ch == std::char_traits<char>::eof()) return false;
+    while (ch != std::char_traits<char>::eof() && ch != '\n') {
+        if (out.size() < max_bytes) {
+            out.push_back(static_cast<char>(ch));
         } else {
-            out.push_back('_');
+            too_long = true;
         }
+        ch = in.get();
     }
-    while (!out.empty() && (out.front() == '.' || out.front() == '_')) out.erase(out.begin());
-    while (!out.empty() && (out.back() == '.' || out.back() == '_')) out.pop_back();
-    if (out.empty()) out = "unknown";
-    return out;
+    return true;
+}
+
+std::string sanitize_domain_filename(const std::string& raw) {
+    return safe_filename(raw);
 }
 
 std::string json_escape(const std::string& input) {
@@ -190,33 +196,56 @@ bool parse_json_number(const std::string& s, size_t& pos, double& out) {
     }
 }
 
-void skip_json_value(const std::string& s, size_t& pos) {
+bool skip_json_value(const std::string& s, size_t& pos, size_t* token_budget = nullptr) {
     skip_ws(s, pos);
-    if (pos >= s.size()) return;
+    if (pos >= s.size()) return false;
+    if (token_budget) {
+        if (*token_budget == 0) return false;
+        --(*token_budget);
+    }
     if (s[pos] == '"') {
         std::string dummy;
-        parse_json_string(s, pos, dummy);
-        return;
+        return parse_json_string(s, pos, dummy);
     }
     if (s[pos] == '{' || s[pos] == '[') {
-        char open = s[pos++];
-        char close = (open == '{') ? '}' : ']';
-        int depth = 1;
-        while (pos < s.size() && depth > 0) {
-            if (s[pos] == '"') {
+        int depth = 0;
+        std::vector<char> stack;
+        stack.reserve(kMaxJsonDepth);
+        while (pos < s.size()) {
+            char c = s[pos];
+            if (c == '"') {
                 std::string dummy;
-                if (!parse_json_string(s, pos, dummy)) return;
+                if (!parse_json_string(s, pos, dummy)) return false;
+                if (token_budget) {
+                    if (*token_budget == 0) return false;
+                    --(*token_budget);
+                }
                 continue;
             }
-            if (s[pos] == open) ++depth;
-            else if (s[pos] == close) --depth;
+            if (c == '{' || c == '[') {
+                ++depth;
+                if (depth > kMaxJsonDepth) return false;
+                stack.push_back(c == '{' ? '}' : ']');
+                if (token_budget) {
+                    if (*token_budget == 0) return false;
+                    --(*token_budget);
+                }
+            } else if (c == '}' || c == ']') {
+                if (stack.empty() || stack.back() != c) return false;
+                stack.pop_back();
+                --depth;
+                ++pos;
+                if (depth == 0) return true;
+                continue;
+            }
             ++pos;
         }
-        return;
+        return false;
     }
     while (pos < s.size() && s[pos] != ',' && s[pos] != '}' && s[pos] != ']') {
         ++pos;
     }
+    return true;
 }
 
 // Parse a single flat JSON object into raw value slices (strings decoded,
@@ -233,7 +262,10 @@ bool parse_json_object_fields(const std::string& s,
         ++pos;
         return true;
     }
+    size_t token_budget = kMaxJsonTokens;
     while (pos < s.size()) {
+        if (token_budget == 0) return false;
+        --token_budget;
         std::string key;
         if (!parse_json_string(s, pos, key)) return false;
         skip_ws(s, pos);
@@ -247,7 +279,7 @@ bool parse_json_object_fields(const std::string& s,
             str_fields[key] = val;
         } else {
             size_t vstart = pos;
-            skip_json_value(s, pos);
+            if (!skip_json_value(s, pos, &token_budget)) return false;
             raw_fields[key] = trim(s.substr(vstart, pos - vstart));
         }
         skip_ws(s, pos);
@@ -272,7 +304,9 @@ bool parse_json_double_array(const std::string& raw, std::vector<double>& out) {
     ++pos;
     skip_ws(raw, pos);
     if (pos < raw.size() && raw[pos] == ']') return true;
+    size_t count = 0;
     while (pos < raw.size()) {
+        if (++count > kMaxJsonTokens) return false;
         double v = 0.0;
         if (!parse_json_number(raw, pos, v)) return false;
         out.push_back(v);
@@ -485,16 +519,7 @@ double percentile_95(std::vector<double> values) {
 
 bool write_text_file(const std::string& out_path, const std::string& content) {
     if (out_path.empty()) return false;
-    std::filesystem::path p(out_path);
-    std::error_code ec;
-    if (p.has_parent_path() && !p.parent_path().empty()) {
-        std::filesystem::create_directories(p.parent_path(), ec);
-        if (ec) return false;
-    }
-    std::ofstream out(p, std::ios::binary | std::ios::trunc);
-    if (!out.is_open()) return false;
-    out.write(content.data(), static_cast<std::streamsize>(content.size()));
-    return out.good();
+    return atomic_write_private(std::filesystem::path(out_path), content);
 }
 
 std::string serialize_baseline_snapshot(const BaselineSnapshot& snap) {
@@ -556,6 +581,9 @@ std::vector<std::string> parse_sinkhole_list(const std::string& csv) {
 std::vector<SuppressionRule> load_suppression_file(const std::string& path) {
     std::vector<SuppressionRule> rules;
     if (path.empty()) return rules;
+    std::error_code ec;
+    const uint64_t fsz = std::filesystem::file_size(path, ec);
+    if (!ec && fsz > kMaxStateFileBytes) return rules;
     std::ifstream in(path);
     if (!in.is_open()) return rules;
 
@@ -594,7 +622,9 @@ std::vector<SuppressionRule> load_suppression_file(const std::string& path) {
     // Line-based parser: <rule_id> <domain_pattern> <expires_utc> <justification...>
     std::istringstream lines(content);
     std::string line;
-    while (std::getline(lines, line)) {
+    bool too_long = false;
+    while (read_line_capped(lines, line, kMaxLineBytes, too_long)) {
+        if (too_long) continue;
         if (!line.empty() && line.back() == '\r') line.pop_back();
         std::string t = trim(line);
         if (t.empty() || t[0] == '#' || (t.size() >= 2 && t[0] == '/' && t[1] == '/')) continue;
@@ -620,7 +650,9 @@ std::vector<SuppressionRule> load_suppression_file(const std::string& path) {
 TunnelWindowReport run_tunnel_stream_scan(std::istream& in) {
     TunnelWindow window;
     std::string line;
-    while (std::getline(in, line)) {
+    bool too_long = false;
+    while (read_line_capped(in, line, kMaxLineBytes, too_long)) {
+        if (too_long) continue;
         TunnelQueryEvent ev;
         if (parse_tunnel_event_line(line, ev)) {
             window.observe(ev);
@@ -784,25 +816,37 @@ std::string default_baseline_path(const std::string& domain) {
 bool save_baseline_snapshot(const std::string& path, const BaselineSnapshot& snap) {
     if (path.empty()) return false;
     std::filesystem::path p(path);
-    std::error_code ec;
-    if (p.has_parent_path() && !p.parent_path().empty()) {
-        std::filesystem::create_directories(p.parent_path(), ec);
-        if (ec) return false;
+    std::string existing;
+    {
+        std::error_code ec;
+        const uint64_t fsz = std::filesystem::file_size(p, ec);
+        if (!ec && fsz <= kMaxStateFileBytes) {
+            std::ifstream in(p, std::ios::binary);
+            if (in.is_open()) {
+                existing.resize(static_cast<size_t>(fsz));
+                in.read(existing.data(), static_cast<std::streamsize>(fsz));
+                existing.resize(static_cast<size_t>(in.gcount()));
+            }
+        }
     }
-    std::ofstream out(p, std::ios::app);
-    if (!out.is_open()) return false;
-    out << serialize_baseline_snapshot(snap) << "\n";
-    return out.good();
+    existing += serialize_baseline_snapshot(snap);
+    existing.push_back('\n');
+    return atomic_write_private(p, existing);
 }
 
 std::vector<BaselineSnapshot> load_baseline_snapshots(const std::string& path) {
     std::vector<BaselineSnapshot> out;
     if (path.empty()) return out;
+    std::error_code ec;
+    const uint64_t fsz = std::filesystem::file_size(path, ec);
+    if (!ec && fsz > kMaxStateFileBytes) return out;
     std::ifstream in(path);
     if (!in.is_open()) return out;
 
     std::string line;
-    while (std::getline(in, line)) {
+    bool too_long = false;
+    while (read_line_capped(in, line, kMaxLineBytes, too_long)) {
+        if (too_long) continue;
         if (!line.empty() && line.back() == '\r') line.pop_back();
         std::string t = trim(line);
         if (t.empty() || t[0] == '#') continue;

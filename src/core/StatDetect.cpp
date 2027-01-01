@@ -3,6 +3,7 @@
 
 #include "whitedns/DnsTypes.h"
 #include "whitedns/core/DnsMath.h"
+#include "whitedns/core/PathSafe.h"
 #include "whitedns/core/ResolverEngine.h"
 
 #include <cmath>
@@ -45,17 +46,33 @@ std::string home() {
 
 std::vector<double> load_rtts(const std::string& qname) {
     std::vector<double> out;
-    std::ifstream in(home() + "/.whitedns/history/" + qname + ".rtt");
+    std::filesystem::path dir = std::filesystem::path(home()) / ".whitedns" / "history";
+    std::filesystem::path path = dir / (safe_filename(qname) + ".rtt");
+    if (!is_path_within(dir, path)) return out;
+    std::ifstream in(path);
     double v;
-    while (in >> v) out.push_back(v);
+    while (in >> v && out.size() < 10000u) out.push_back(v);
     return out;
 }
 
 void save_rtt(const std::string& qname, double rtt) {
-    std::string dir = home() + "/.whitedns/history";
-    std::error_code ec; std::filesystem::create_directories(dir, ec);
-    std::ofstream out(dir + "/" + qname + ".rtt", std::ios::app);
-    out << rtt << "\n";
+    std::filesystem::path dir = std::filesystem::path(home()) / ".whitedns" / "history";
+    if (!ensure_private_dir(dir)) return;
+    std::filesystem::path path = dir / (safe_filename(qname) + ".rtt");
+    if (!is_path_within(dir, path)) return;
+    std::vector<std::string> lines;
+    {
+        std::ifstream in(path);
+        std::string line;
+        while (std::getline(in, line)) {
+            if (!line.empty()) lines.push_back(std::move(line));
+            if (lines.size() > 10000u) lines.erase(lines.begin());
+        }
+    }
+    std::ostringstream next;
+    for (const auto& l : lines) next << l << "\n";
+    next << rtt << "\n";
+    atomic_write_private(path, next.str());
 }
 
 } // namespace

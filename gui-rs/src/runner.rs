@@ -2,11 +2,19 @@
 // Executes the `whitedns` binary directly via `std::process::Command` with ZERO shell invocation.
 
 use crate::model::GraphDocument;
+use std::io::Read;
 use std::net::{IpAddr, SocketAddr};
-use std::path::PathBuf;
-use std::process::Command;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
+use std::time::{Duration, Instant};
+
+/// Default subprocess execution timeout (seconds).
+pub const CMD_TIMEOUT_SECS: u64 = 60;
+/// Maximum bytes captured per stream (stdout / stderr) from any subprocess.
+pub const MAX_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
+const READER_CHUNK_BYTES: usize = 8192;
 
 /// Strict allowlist of safe, read-only `whitedns` domain subcommands.
 pub const ALLOWED_SUBCOMMANDS: &[&str] = &[
@@ -34,6 +42,7 @@ pub const ALLOWED_SUBCOMMANDS: &[&str] = &[
     "tda-demo",
     "auto-check",
     "kg-demo",
+    "doctor",
 ];
 
 /// Domain-independent built-in `whitedns` diagnostics.
@@ -47,9 +56,19 @@ pub fn is_no_domain_subcommand(subcmd: &str) -> bool {
 /// Detect repository root containing `labs/` for local Containerlab/SR Linux tools.
 pub fn detect_repo_root() -> Option<PathBuf> {
     if let Some(env_root) = std::env::var_os("WHITEDNS_ROOT") {
-        let p = PathBuf::from(env_root);
-        if p.join("labs").is_dir() {
-            return Some(p);
+        let s = env_root.to_string_lossy();
+        if !s.is_empty() && !s.contains('\0') {
+            let p = PathBuf::from(env_root);
+            if p.join("labs").is_dir() {
+                return Some(p);
+            }
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        for ancestor in exe.ancestors().skip(1).take(5) {
+            if ancestor.join("labs").is_dir() {
+                return Some(ancestor.to_path_buf());
+            }
         }
     }
     if let Ok(cwd) = std::env::current_dir() {
@@ -59,21 +78,56 @@ pub fn detect_repo_root() -> Option<PathBuf> {
             }
         }
     }
-    for fixed in ["/mnt/e/WhiteDNS", "E:\\WhiteDNS"] {
-        let p = PathBuf::from(fixed);
-        if p.join("labs").is_dir() {
-            return Some(p);
-        }
-    }
     None
+}
+
+/// Validate `DOCKER_HOST` against safe local transports unless remote Docker is opted in.
+pub fn is_valid_docker_host(raw: &str) -> bool {
+    if raw.chars().any(|c| c.is_control()) {
+        return false;
+    }
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.chars().any(|c| c.is_whitespace()) {
+        return false;
+    }
+
+    if let Some(sock) = trimmed.strip_prefix("unix://") {
+        return sock.starts_with('/') && sock.len() > 1 && !sock.contains("..");
+    }
+
+    if let Some(addr) = trimmed.strip_prefix("tcp://") {
+        if let Ok(sa) = addr.parse::<SocketAddr>() {
+            if sa.port() > 0 && sa.ip().is_loopback() {
+                return true;
+            }
+        }
+        if let Some((host, port_s)) = addr.rsplit_once(':') {
+            if host.eq_ignore_ascii_case("localhost") {
+                if let Ok(port) = port_s.parse::<u16>() {
+                    return port > 0;
+                }
+            }
+        }
+        let allow_remote = std::env::var("WHITEDNS_ALLOW_REMOTE_DOCKER")
+            .map(|v| v == "1")
+            .unwrap_or(false);
+        return allow_remote && addr.parse::<SocketAddr>().is_ok();
+    }
+
+    if trimmed.starts_with("ssh://") {
+        return std::env::var("WHITEDNS_ALLOW_REMOTE_DOCKER")
+            .map(|v| v == "1")
+            .unwrap_or(false);
+    }
+
+    false
 }
 
 /// Detect Docker host socket, preferring dedicated Containerlab daemon when present.
 pub fn detect_docker_host() -> Option<String> {
     if let Ok(env_host) = std::env::var("DOCKER_HOST") {
-        let trimmed = env_host.trim();
-        if !trimmed.is_empty() {
-            return Some(trimmed.to_string());
+        if !env_host.is_empty() {
+            return is_valid_docker_host(&env_host).then(|| env_host.trim().to_string());
         }
     }
     for sock in ["/run/docker-containerlab.sock", "/var/run/docker.sock"] {
@@ -164,13 +218,164 @@ fn validate_ip_list(raw: &str, label: &str) -> Result<String, String> {
     Ok(cleaned.join(","))
 }
 
-/// Detect the local `whitedns` CLI binary using safe standard locations.
+/// Reject world-writable `/tmp/whitedns-build` binary fallback locations.
+pub fn is_rejected_tmp_binary(path: &Path) -> bool {
+    let raw = path.to_string_lossy().replace('\\', "/");
+    let check_prefix = |s: &str| {
+        s == "/tmp/whitedns-build/whitedns"
+            || s.starts_with("/tmp/whitedns-build/")
+            || s == "/var/tmp/whitedns-build/whitedns"
+            || s.starts_with("/var/tmp/whitedns-build/")
+    };
+    if check_prefix(&raw) {
+        return true;
+    }
+    if let Ok(canon) = std::fs::canonicalize(path) {
+        let cs = canon.to_string_lossy().replace('\\', "/");
+        if check_prefix(&cs) {
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(unix)]
+fn current_uid() -> Option<u32> {
+    use std::os::unix::fs::MetadataExt;
+    if let Ok(m) = std::fs::metadata("/proc/self") {
+        return Some(m.uid());
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        if let Ok(m) = std::fs::metadata(home) {
+            return Some(m.uid());
+        }
+    }
+    None
+}
+
+fn is_safe_env_binary(path: &Path) -> bool {
+    let raw = path.to_string_lossy();
+    if raw.is_empty() || raw.contains('\0') || is_rejected_tmp_binary(path) {
+        return false;
+    }
+    let Ok(sym_meta) = std::fs::symlink_metadata(path) else {
+        return false;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let my_uid = current_uid();
+        if sym_meta.file_type().is_symlink() {
+            if let Some(uid) = my_uid {
+                if sym_meta.uid() != uid && sym_meta.uid() != 0 {
+                    return false;
+                }
+            } else {
+                return false;
+            }
+        }
+        let Ok(meta) = std::fs::metadata(path) else {
+            return false;
+        };
+        if !meta.is_file() {
+            return false;
+        }
+        if meta.mode() & 0o022 != 0 {
+            return false;
+        }
+        if let Some(uid) = my_uid {
+            if meta.uid() != uid && meta.uid() != 0 {
+                return false;
+            }
+        } else {
+            return false;
+        }
+        true
+    }
+    #[cfg(not(unix))]
+    {
+        !sym_meta.file_type().is_symlink() && sym_meta.is_file()
+    }
+}
+
+fn is_safe_cache_binary(path: &Path) -> bool {
+    let raw = path.to_string_lossy();
+    if raw.is_empty() || raw.contains('\0') || is_rejected_tmp_binary(path) {
+        return false;
+    }
+    let Ok(sym_meta) = std::fs::symlink_metadata(path) else {
+        return false;
+    };
+    if sym_meta.file_type().is_symlink() || !sym_meta.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let Some(my_uid) = current_uid() else {
+            return false;
+        };
+        if sym_meta.uid() != my_uid || sym_meta.mode() & 0o022 != 0 {
+            return false;
+        }
+        if let Some(parent) = path.parent() {
+            let Ok(p_meta) = std::fs::symlink_metadata(parent) else {
+                return false;
+            };
+            if p_meta.file_type().is_symlink()
+                || !p_meta.is_dir()
+                || p_meta.uid() != my_uid
+                || p_meta.mode() & 0o022 != 0
+            {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Detect the local `whitedns` CLI binary using validated locations only.
+/// Never falls back to world-writable `/tmp/whitedns-build/whitedns`.
 pub fn detect_whitedns_binary() -> Option<PathBuf> {
     if let Some(env_bin) = std::env::var_os("WHITEDNS_BIN") {
         if !env_bin.is_empty() {
             let candidate = PathBuf::from(env_bin);
-            if candidate.is_file() {
+            if is_safe_env_binary(&candidate) {
                 return Some(candidate);
+            }
+        }
+    }
+
+    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+        let cache_bin = PathBuf::from(home)
+            .join(".cache")
+            .join("whitedns-build")
+            .join("whitedns");
+        if is_safe_cache_binary(&cache_bin) {
+            return Some(cache_bin);
+        }
+    }
+
+    if let Some(repo) = detect_repo_root() {
+        for rel in [
+            "build/whitedns",
+            "build/Release/whitedns.exe",
+            "build-msvc/Release/whitedns.exe",
+        ] {
+            let cand = repo.join(rel);
+            if !is_rejected_tmp_binary(&cand) && cand.is_file() {
+                return Some(cand);
+            }
+        }
+    }
+
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            for name in ["whitedns", "whitedns.exe"] {
+                let cand = dir.join(name);
+                if is_safe_env_binary(&cand) {
+                    return Some(cand);
+                }
             }
         }
     }
@@ -179,28 +384,126 @@ pub fn detect_whitedns_binary() -> Option<PathBuf> {
         for dir in std::env::split_paths(&path_var) {
             for exe in ["whitedns", "whitedns.exe"] {
                 let candidate = dir.join(exe);
-                if candidate.is_file() {
+                if is_safe_env_binary(&candidate) {
                     return Some(candidate);
                 }
             }
         }
     }
 
-    let mut fallbacks = Vec::new();
-    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
-        fallbacks.push(
-            PathBuf::from(home)
-                .join(".cache")
-                .join("whitedns-build")
-                .join("whitedns"),
-        );
-    }
-    fallbacks.push(PathBuf::from("/tmp/whitedns-build/whitedns"));
-    fallbacks.push(PathBuf::from("./build/whitedns"));
-    fallbacks.push(PathBuf::from("../build/whitedns"));
-    fallbacks.push(PathBuf::from("../build/Release/whitedns.exe"));
+    None
+}
 
-    fallbacks.into_iter().find(|p| p.is_file())
+/// Output captured by `run_command_bounded` with timeout and byte caps.
+#[derive(Debug)]
+pub struct BoundedOutput {
+    pub status: ExitStatus,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    pub stdout_truncated: bool,
+    pub stderr_truncated: bool,
+}
+
+fn read_stream_bounded<R: Read + Send + 'static>(
+    mut reader: R,
+    max_bytes: usize,
+) -> thread::JoinHandle<(Vec<u8>, bool)> {
+    thread::spawn(move || {
+        let mut buf = Vec::new();
+        let mut chunk = [0u8; READER_CHUNK_BYTES];
+        let mut truncated = false;
+        loop {
+            match reader.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => {
+                    if buf.len() < max_bytes {
+                        let remain = max_bytes - buf.len();
+                        let take = n.min(remain);
+                        buf.extend_from_slice(&chunk[..take]);
+                        if take < n {
+                            truncated = true;
+                        }
+                    } else {
+                        truncated = true;
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => break,
+            }
+        }
+        (buf, truncated)
+    })
+}
+
+/// Run a `Command` with a strict wall-clock timeout and per-stream output byte cap.
+/// Kills the subprocess if it exceeds `timeout_secs` and drains pipes to prevent deadlocks.
+pub fn run_command_bounded(
+    cmd: &mut Command,
+    timeout_secs: u64,
+    max_bytes: usize,
+) -> Result<BoundedOutput, String> {
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Failed to spawn process: {e}"))?;
+
+    let stdout_handle = child
+        .stdout
+        .take()
+        .map(|s| read_stream_bounded(s, max_bytes));
+    let stderr_handle = child
+        .stderr
+        .take()
+        .map(|s| read_stream_bounded(s, max_bytes));
+
+    let deadline = Instant::now() + Duration::from_secs(timeout_secs);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    if let Some(h) = stdout_handle {
+                        let _ = h.join();
+                    }
+                    if let Some(h) = stderr_handle {
+                        let _ = h.join();
+                    }
+                    return Err(format!("Command timed out after {timeout_secs}s"));
+                }
+                thread::sleep(Duration::from_millis(25));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                if let Some(h) = stdout_handle {
+                    let _ = h.join();
+                }
+                if let Some(h) = stderr_handle {
+                    let _ = h.join();
+                }
+                return Err(format!("Failed while waiting for process: {e}"));
+            }
+        }
+    };
+
+    let (stdout, stdout_truncated) = stdout_handle
+        .and_then(|h| h.join().ok())
+        .unwrap_or_default();
+    let (stderr, stderr_truncated) = stderr_handle
+        .and_then(|h| h.join().ok())
+        .unwrap_or_default();
+
+    Ok(BoundedOutput {
+        status,
+        stdout,
+        stderr,
+        stdout_truncated,
+        stderr_truncated,
+    })
 }
 
 #[derive(Debug)]
@@ -308,11 +611,27 @@ impl CliRunner {
                 args.join(" ")
             )));
 
-            match Command::new(&bin).args(&args).output() {
+            let mut cmd = Command::new(&bin);
+            cmd.args(&args);
+            match run_command_bounded(&mut cmd, CMD_TIMEOUT_SECS, MAX_OUTPUT_BYTES) {
                 Ok(output) => {
+                    if output.stdout_truncated {
+                        let msg = format!(
+                            "{label} stdout exceeded {} bytes limit; refusing truncated graph JSON.",
+                            MAX_OUTPUT_BYTES
+                        );
+                        let _ = tx.send(RunnerEvent::Log(msg.clone()));
+                        let _ = tx.send(RunnerEvent::GraphLoaded(Err(msg)));
+                        return;
+                    }
                     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
                     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
 
+                    if output.stderr_truncated {
+                        let _ = tx.send(RunnerEvent::Log(
+                            "stderr truncated at output byte cap.".to_string(),
+                        ));
+                    }
                     if !stderr.is_empty() {
                         let _ = tx.send(RunnerEvent::Log(format!("stderr: {stderr}")));
                     }
@@ -357,7 +676,7 @@ impl CliRunner {
                     }
                 }
                 Err(err) => {
-                    let msg = format!("Failed to spawn {}: {err}", bin.display());
+                    let msg = format!("{label} failed ({}): {err}", bin.display());
                     let _ = tx.send(RunnerEvent::Log(msg.clone()));
                     let _ = tx.send(RunnerEvent::GraphLoaded(Err(msg)));
                 }
@@ -411,7 +730,9 @@ impl CliRunner {
                 args.join(" ")
             )));
 
-            match Command::new(&bin).args(&args).output() {
+            let mut cmd = Command::new(&bin);
+            cmd.args(&args);
+            match run_command_bounded(&mut cmd, CMD_TIMEOUT_SECS, MAX_OUTPUT_BYTES) {
                 Ok(output) => {
                     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
                     let stderr = String::from_utf8_lossy(&output.stderr).to_string();
@@ -419,12 +740,18 @@ impl CliRunner {
                     if !stdout.is_empty() {
                         combined.push_str(&stdout);
                     }
+                    if output.stdout_truncated {
+                        combined.push_str("\n[stdout truncated at output byte cap]\n");
+                    }
                     if !stderr.trim().is_empty() {
                         if !combined.is_empty() && !combined.ends_with('\n') {
                             combined.push('\n');
                         }
                         combined.push_str("--- stderr ---\n");
                         combined.push_str(&stderr);
+                    }
+                    if output.stderr_truncated {
+                        combined.push_str("\n[stderr truncated at output byte cap]\n");
                     }
 
                     if !output.status.success() {
@@ -449,7 +776,7 @@ impl CliRunner {
                     });
                 }
                 Err(err) => {
-                    let msg = format!("Failed to spawn {}: {err}", bin.display());
+                    let msg = format!("{cmd_label} failed ({}): {err}", bin.display());
                     let _ = tx.send(RunnerEvent::Log(msg.clone()));
                     let _ = tx.send(RunnerEvent::CommandOutput {
                         cmd: cmd_label,
@@ -547,10 +874,22 @@ impl CliRunner {
                 cmd.env("DOCKER_HOST", dh);
             }
             let _ = tx.send(RunnerEvent::Log(format!("Generating graph: {label}")));
-            match cmd.output() {
+            match run_command_bounded(&mut cmd, CMD_TIMEOUT_SECS, MAX_OUTPUT_BYTES) {
                 Ok(output) => {
+                    if output.stdout_truncated {
+                        let _ = tx.send(RunnerEvent::GraphLoaded(Err(format!(
+                            "{label} stdout exceeded {} bytes limit.",
+                            MAX_OUTPUT_BYTES
+                        ))));
+                        return;
+                    }
                     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
                     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+                    if output.stderr_truncated {
+                        let _ = tx.send(RunnerEvent::Log(
+                            "stderr truncated at output byte cap.".to_string(),
+                        ));
+                    }
                     if !stderr.is_empty() {
                         let _ = tx.send(RunnerEvent::Log(format!("stderr: {stderr}")));
                     }
@@ -703,17 +1042,23 @@ impl CliRunner {
                 args.join(" "),
                 dhost.as_deref().unwrap_or("default")
             )));
-            match cmd.output() {
+            match run_command_bounded(&mut cmd, CMD_TIMEOUT_SECS, MAX_OUTPUT_BYTES) {
                 Ok(output) => {
                     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
                     let stderr = String::from_utf8_lossy(&output.stderr).to_string();
                     let mut combined = stdout;
+                    if output.stdout_truncated {
+                        combined.push_str("\n[stdout truncated at output byte cap]\n");
+                    }
                     if !stderr.trim().is_empty() {
                         if !combined.is_empty() && !combined.ends_with('\n') {
                             combined.push('\n');
                         }
                         combined.push_str("--- stderr ---\n");
                         combined.push_str(&stderr);
+                    }
+                    if output.stderr_truncated {
+                        combined.push_str("\n[stderr truncated at output byte cap]\n");
                     }
                     if combined.trim().is_empty() {
                         combined = format!("Exited with status {}", output.status);
@@ -846,12 +1191,72 @@ mod tests {
     #[test]
     fn resolver_and_ip_validation_reject_injection() {
         assert_eq!(
-            validate_resolvers("1.1.1.1, 8.8.8.8:53").unwrap(),
+            validate_resolvers("1.1.1.1, 8.8.8.8:53").expect("valid resolvers"),
             "1.1.1.1,8.8.8.8:53"
         );
         assert!(validate_resolvers("1.1.1.1;id").is_err());
         assert!(validate_resolvers("1.1.1.1,").is_err());
         assert!(validate_ip_list("0.0.0.0, 127.0.0.1", "sinkhole").is_ok());
         assert!(validate_ip_list("not-an-ip", "sinkhole").is_err());
+    }
+
+    #[test]
+    fn doctor_is_allowlisted_and_no_domain() {
+        assert!(is_allowed_subcommand("doctor"));
+        assert!(is_no_domain_subcommand("doctor"));
+    }
+
+    #[test]
+    fn rejects_tmp_whitedns_build_binary_fallback() {
+        assert!(is_rejected_tmp_binary(Path::new("/tmp/whitedns-build/whitedns")));
+        assert!(is_rejected_tmp_binary(Path::new("/tmp/whitedns-build/sub/bin")));
+        assert!(is_rejected_tmp_binary(Path::new("/var/tmp/whitedns-build/whitedns")));
+        assert!(!is_safe_env_binary(Path::new("/tmp/whitedns-build/whitedns")));
+        assert!(!is_safe_cache_binary(Path::new("/tmp/whitedns-build/whitedns")));
+        assert!(!is_rejected_tmp_binary(Path::new("/usr/local/bin/whitedns")));
+    }
+
+    #[test]
+    fn docker_host_validation_blocks_untrusted_remotes() {
+        assert!(is_valid_docker_host("unix:///var/run/docker.sock"));
+        assert!(is_valid_docker_host("unix:///run/docker-containerlab.sock"));
+        assert!(is_valid_docker_host("tcp://127.0.0.1:2375"));
+        assert!(is_valid_docker_host("tcp://[::1]:2376"));
+        assert!(is_valid_docker_host("tcp://localhost:2375"));
+
+        assert!(!is_valid_docker_host(""));
+        assert!(!is_valid_docker_host("unix://../escape.sock"));
+        assert!(!is_valid_docker_host("unix:///var/run/docker.sock\n"));
+        assert!(!is_valid_docker_host("tcp://10.0.0.5:2375"));
+        assert!(!is_valid_docker_host("tcp://127.0.0.1:0"));
+        assert!(!is_valid_docker_host("ssh://root@example.com"));
+    }
+
+    #[test]
+    fn bounded_runner_caps_output_and_enforces_timeout() {
+        #[cfg(unix)]
+        {
+            let mut ok_cmd = Command::new("sh");
+            ok_cmd.args(["-c", "printf '0123456789abcdef'"]);
+            let out = run_command_bounded(&mut ok_cmd, 5, 8).expect("bounded read ok");
+            assert!(out.status.success());
+            assert_eq!(out.stdout, b"01234567");
+            assert!(out.stdout_truncated);
+
+            let mut slow_cmd = Command::new("sh");
+            slow_cmd.args(["-c", "sleep 5"]);
+            let err = run_command_bounded(&mut slow_cmd, 1, 1024)
+                .expect_err("slow command must time out");
+            assert!(err.contains("timed out"));
+        }
+        #[cfg(windows)]
+        {
+            let mut ok_cmd = Command::new("cmd");
+            ok_cmd.args(["/C", "echo 0123456789abcdef"]);
+            let out = run_command_bounded(&mut ok_cmd, 5, 8).expect("bounded read ok");
+            assert!(out.status.success());
+            assert_eq!(out.stdout.len(), 8);
+            assert!(out.stdout_truncated);
+        }
     }
 }

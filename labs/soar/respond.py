@@ -32,9 +32,15 @@ import ssl
 import sys
 import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
+
+try:
+    import fcntl  # type: ignore[import-not-found]
+except ImportError:  # Windows fallback
+    fcntl = None  # type: ignore[assignment]
 
 GENESIS_DIGEST = "0" * 64
 DEFAULT_MAX_TTL_SEC = 3600
@@ -42,9 +48,19 @@ DEFAULT_MIN_PREFIX_LEN = 16
 DEFAULT_RPZ_ZONE = "rpz.whitedns.lab"
 DEFAULT_SRL_ACL_NAME = "whitedns-soar-block"
 DEFAULT_SRL_SEQ_START = 100
+MAX_HTTP_RESPONSE_BYTES = 1 * 1024 * 1024  # 1 MiB
+MAX_INPUT_FILE_BYTES = 10 * 1024 * 1024    # 10 MiB
+MAX_ERROR_BODY_CHARS = 512
 
 DOMAIN_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 FORBIDDEN_CHARS_RE = re.compile(r"[\s;/\\|&`$'\"><\x00-\x1f\x7f*]")
+SAFE_COMMENT_RE = re.compile(r"[^A-Za-z0-9_.:/@+=-]+")
+EVIDENCE_SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+RFC1918_NETS = (
+    ipaddress.IPv4Network("10.0.0.0/8"),
+    ipaddress.IPv4Network("172.16.0.0/12"),
+    ipaddress.IPv4Network("192.168.0.0/16"),
+)
 STIX_DOMAIN_RE = re.compile(r"\[\s*domain-name:value\s*=\s*'([^']+)'\s*\]", re.IGNORECASE)
 STIX_IPV4_RE = re.compile(r"\[\s*ipv4-addr:value\s*=\s*'([^']+)'\s*\]", re.IGNORECASE)
 UNSAFE_NON_ACTIONABLE_STAGES = {
@@ -151,10 +167,97 @@ def sanitize_display(value: str | None, max_len: int = 128) -> str | None:
     return cleaned
 
 
+def sanitize_comment(value: Any, max_len: int = 128) -> str:
+    """Allowlist-sanitize comment tokens interpolated into BIND RPZ / Unbound configs.
+
+    Strips CR/LF, control characters, quotes, whitespace, and config delimiters
+    so untrusted finding metadata can never inject DNS records or directives.
+    """
+    raw = "" if value is None else str(value)
+    cleaned = SAFE_COMMENT_RE.sub("_", raw).strip("_")
+    if not cleaned:
+        cleaned = "unknown"
+    return cleaned[:max_len]
+
+
+def validate_evidence_sha256(digest: str, *, strict: bool = False) -> bool:
+    """Check whether an evidence digest is a 64-character hexadecimal SHA-256 string."""
+    if isinstance(digest, str) and EVIDENCE_SHA256_RE.fullmatch(digest.strip()):
+        return True
+    msg = f"evidence_sha256 is not a valid 64-hex SHA-256 digest: {sanitize_display(str(digest), 80)!r}"
+    if strict:
+        raise ValueError(msg)
+    print(f"WARNING: {msg}", file=sys.stderr)
+    return False
+
+
+def read_text_bounded(path: str | Path, max_bytes: int = MAX_INPUT_FILE_BYTES) -> str:
+    """Read a UTF-8 file while enforcing a strict maximum size limit."""
+    p = Path(path)
+    st = p.stat()
+    if st.st_size > max_bytes:
+        raise ValueError(f"File exceeds maximum allowed size ({st.st_size} > {max_bytes} bytes): {p}")
+    with p.open("rb") as fh:
+        raw = fh.read(max_bytes + 1)
+    if len(raw) > max_bytes:
+        raise ValueError(f"File grew past maximum allowed size ({max_bytes} bytes): {p}")
+    return raw.decode("utf-8")
+
+
+def _redact_secret_text(text: str, extra_secrets: tuple[str, ...] = ()) -> str:
+    """Redact credentials, Authorization headers, and truncate error bodies."""
+    redacted = text
+    for sec in extra_secrets:
+        if sec:
+            redacted = redacted.replace(sec, "[REDACTED]")
+    redacted = re.sub(
+        r"(?i)(authorization\s*[:=]\s*(?:basic|bearer)\s+)\S+",
+        r"\1[REDACTED]",
+        redacted,
+    )
+    redacted = re.sub(
+        r'(?i)("?(?:password|passwd|secret|token|api_key)"?\s*[:=]\s*"?)[^"\s,;}\]]+',
+        r"\1[REDACTED]",
+        redacted,
+    )
+    redacted = "".join(ch if (32 <= ord(ch) < 127 or ch in "\n\t") else "?" for ch in redacted)
+    if len(redacted) > MAX_ERROR_BODY_CHARS:
+        return redacted[:MAX_ERROR_BODY_CHARS] + "...(truncated)"
+    return redacted
+
+
+class _RefuseRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Disable automatic HTTP redirects to prevent credential leakage / SSRF pivots."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+        raise RuntimeError(
+            f"Refusing HTTP {code} redirect for SR Linux JSON-RPC (target suppressed for safety)"
+        )
+
+
+def _is_loopback_host(host: str) -> bool:
+    norm = host.strip().lower().strip("[]")
+    if norm == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(norm).is_loopback
+    except ValueError:
+        return False
+
+
+def _is_rfc1918_ip(host: str) -> bool:
+    norm = host.strip().strip("[]")
+    try:
+        addr = ipaddress.ip_address(norm)
+    except ValueError:
+        return False
+    return isinstance(addr, ipaddress.IPv4Address) and any(addr in net for net in RFC1918_NETS)
+
+
 def load_policy(path: str | Path | None) -> PolicyConfig:
     if path is None:
         return PolicyConfig()
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    data = json.loads(read_text_bounded(path))
     if not isinstance(data, dict):
         raise ValueError("Policy config must be a JSON object")
     acl_name = str(data.get("srl_acl_name", DEFAULT_SRL_ACL_NAME))
@@ -304,10 +407,13 @@ def parse_input_findings(payload: Any) -> list[NormalizedFinding]:
     if isinstance(payload, list):
         items = [x for x in payload if isinstance(x, dict)]
     elif isinstance(payload, dict):
+        top_raw_sha = payload.get("evidence_sha256")
+        if top_raw_sha is not None:
+            validate_evidence_sha256(str(top_raw_sha))
         top_digest = (
             str(payload.get("source_audit_digest") or "")
             or str((payload.get("evidence_integrity") or {}).get("source_audit_digest") or "")
-            or str(payload.get("evidence_sha256") or "")
+            or str(top_raw_sha or "")
         )
         schema = str(payload.get("schema", "")).lower()
         if "grc.workpaper.v2" in schema or "grc_workpaper_v2" in payload:
@@ -400,10 +506,12 @@ def check_confirmation(
         return False, f"non_actionable_outcome:{outcome_l}"
 
     gates = finding.gates_passed
-    if gates is not None and gates >= 3:
+    if isinstance(gates, int) and not isinstance(gates, bool) and gates >= 3:
         return True, f"gates_passed:{gates}/3"
     if finding.confirmed:
-        if policy.require_3_gates and gates is not None and gates < 3:
+        if policy.require_3_gates:
+            if not (isinstance(gates, int) and not isinstance(gates, bool)):
+                return False, "missing_gates_passed"
             return False, f"insufficient_gates:{gates}/3"
         return True, "confirmed_flag_true"
     return False, "not_confirmed"
@@ -619,46 +727,72 @@ def append_audit_log(
 ) -> list[dict[str, Any]]:
     log_path = Path(path)
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    prev_digest = GENESIS_DIGEST
-    if log_path.exists() and log_path.stat().st_size > 0:
-        last_line = ""
-        with log_path.open("r", encoding="utf-8") as fh:
-            for line in fh:
-                if line.strip():
-                    last_line = line
-        if last_line:
-            try:
-                prev_digest = str(json.loads(last_line).get("decision_digest", GENESIS_DIGEST))
-            except json.JSONDecodeError:
-                prev_digest = GENESIS_DIGEST
+    flags = os.O_RDWR | os.O_CREAT
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    fd = os.open(str(log_path), flags, 0o600)
+    if hasattr(os, "fchmod"):
+        os.fchmod(fd, 0o600)
+    else:
+        try:
+            os.chmod(log_path, 0o600)
+        except OSError:
+            pass
 
     ts = format_utc(now_utc or utc_now())
     entries: list[dict[str, Any]] = []
-    with log_path.open("a", encoding="utf-8", newline="\n") as fh:
-        for d in decisions:
-            body: dict[str, Any] = {
-                "timestamp_utc": ts,
-                "mode": "apply" if apply else "dry-run",
-                "finding_id": d.finding_id,
-                "source_type": d.source_type,
-                "decision": d.decision,
-                "reason": d.reason,
-                "domain": d.domain,
-                "ipv4": d.ipv4,
-                "ttl_sec": d.ttl_sec,
-                "expires_utc": d.expires_utc,
-                "sequence_id": d.sequence_id,
-                "suppression_expired": d.suppression_expired,
-                "source_audit_digest": d.source_audit_digest,
-                "prev_digest": prev_digest,
-            }
-            digest = sha256_hex(canonical_json(body))
-            body["decision_digest"] = digest
-            fh.write(canonical_json(body) + "\n")
-            prev_digest = digest
-            entries.append(body)
-        fh.flush()
-        os.fsync(fh.fileno())
+    with os.fdopen(fd, "r+", encoding="utf-8", newline="\n") as fh:
+        locked = False
+        if fcntl is not None:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+            locked = True
+        try:
+            fh.seek(0)
+            last_line = ""
+            for line in fh:
+                if line.strip():
+                    last_line = line
+            prev_digest = GENESIS_DIGEST
+            if last_line:
+                try:
+                    tail_obj = json.loads(last_line)
+                except json.JSONDecodeError as exc:
+                    raise RuntimeError(f"Corrupt audit log tail (invalid JSON): {exc}") from exc
+                if not isinstance(tail_obj, dict):
+                    raise RuntimeError("Corrupt audit log tail: expected JSON object")
+                candidate = tail_obj.get("decision_digest")
+                if not isinstance(candidate, str) or not EVIDENCE_SHA256_RE.fullmatch(candidate):
+                    raise RuntimeError("Corrupt audit log tail: missing or invalid decision_digest")
+                prev_digest = candidate
+
+            fh.seek(0, os.SEEK_END)
+            for d in decisions:
+                body: dict[str, Any] = {
+                    "timestamp_utc": ts,
+                    "mode": "apply" if apply else "dry-run",
+                    "finding_id": d.finding_id,
+                    "source_type": d.source_type,
+                    "decision": d.decision,
+                    "reason": d.reason,
+                    "domain": d.domain,
+                    "ipv4": d.ipv4,
+                    "ttl_sec": d.ttl_sec,
+                    "expires_utc": d.expires_utc,
+                    "sequence_id": d.sequence_id,
+                    "suppression_expired": d.suppression_expired,
+                    "source_audit_digest": d.source_audit_digest,
+                    "prev_digest": prev_digest,
+                }
+                digest = sha256_hex(canonical_json(body))
+                body["decision_digest"] = digest
+                fh.write(canonical_json(body) + "\n")
+                prev_digest = digest
+                entries.append(body)
+            fh.flush()
+            os.fsync(fh.fileno())
+        finally:
+            if locked and fcntl is not None:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
     return entries
 
 
@@ -703,8 +837,9 @@ def render_rpz_zone(
     now = now_utc or utc_now()
     serial = now.strftime("%Y%m%d%H")
     active = [d for d in decisions if d.decision in ("enforced", "planned")]
+    safe_policy_name = sanitize_comment(policy.policy_name)
     lines = [
-        f"; WhiteDNS Phase 3 SOAR RPZ zone ({policy.policy_name})",
+        f"; WhiteDNS Phase 3 SOAR RPZ zone ({safe_policy_name})",
         f"; Generated UTC: {format_utc(now)} | max_ttl_sec={policy.max_ttl_sec}",
         f"$TTL {policy.max_ttl_sec}",
         f"@ IN SOA ns1.{policy.rpz_zone}. hostmaster.{policy.rpz_zone}. (",
@@ -719,17 +854,21 @@ def render_rpz_zone(
     seen_domains: set[str] = set()
     seen_ips: set[str] = set()
     for d in active:
+        safe_fid = sanitize_comment(d.finding_id)
+        safe_exp = sanitize_comment(d.expires_utc)
+        safe_dig = sanitize_comment(d.source_audit_digest[:16])
         if d.domain and d.domain not in seen_domains:
             seen_domains.add(d.domain)
             lines.append(
-                f"; finding={d.finding_id} expires={d.expires_utc} digest={d.source_audit_digest[:16]}"
+                f"; finding={safe_fid} expires={safe_exp} digest={safe_dig}"
             )
             lines.append(f"{d.domain} {d.ttl_sec} IN CNAME .")
         if d.ipv4 and d.ipv4 not in seen_ips:
             seen_ips.add(d.ipv4)
             rpz_owner = _ipv4_to_rpz_ip_owner(d.ipv4)
+            safe_ip = sanitize_comment(d.ipv4)
             lines.append(
-                f"; finding={d.finding_id} ip={d.ipv4} expires={d.expires_utc} digest={d.source_audit_digest[:16]}"
+                f"; finding={safe_fid} ip={safe_ip} expires={safe_exp} digest={safe_dig}"
             )
             lines.append(f"{rpz_owner} {d.ttl_sec} IN CNAME .")
     return "\n".join(lines) + "\n"
@@ -743,8 +882,9 @@ def render_unbound_conf(
 ) -> str:
     now = now_utc or utc_now()
     active = [d for d in decisions if d.decision in ("enforced", "planned") and d.domain]
+    safe_policy_name = sanitize_comment(policy.policy_name)
     lines = [
-        f"# WhiteDNS Phase 3 SOAR Unbound local-zone snippet ({policy.policy_name})",
+        f"# WhiteDNS Phase 3 SOAR Unbound local-zone snippet ({safe_policy_name})",
         f"# Generated UTC: {format_utc(now)} | max_ttl_sec={policy.max_ttl_sec}",
         "server:",
     ]
@@ -754,8 +894,11 @@ def render_unbound_conf(
         if d.domain in seen:
             continue
         seen.add(d.domain)
+        safe_fid = sanitize_comment(d.finding_id)
+        safe_exp = sanitize_comment(d.expires_utc)
+        safe_dig = sanitize_comment(d.source_audit_digest[:16])
         lines.append(
-            f"    # finding={d.finding_id} ttl_cap={d.ttl_sec}s expires={d.expires_utc} digest={d.source_audit_digest[:16]}"
+            f"    # finding={safe_fid} ttl_cap={d.ttl_sec}s expires={safe_exp} digest={safe_dig}"
         )
         lines.append(f'    local-zone: "{d.domain}." always_nxdomain')
     return "\n".join(lines) + "\n"
@@ -780,7 +923,8 @@ def build_srlinux_jsonrpc_payload(
             continue
         seen_prefixes.add(d.ipv4)
         seq = d.sequence_id if d.sequence_id is not None else DEFAULT_SRL_SEQ_START
-        desc = f"WhiteDNS {d.finding_id} ttl={d.ttl_sec}s exp={d.expires_utc}"[:200]
+        safe_fid = sanitize_comment(d.finding_id, max_len=96)
+        desc = f"WhiteDNS {safe_fid} ttl={d.ttl_sec}s exp={sanitize_comment(d.expires_utc, 32)}"[:200]
         entry_val = {
             "description": desc,
             "match": {
@@ -892,13 +1036,12 @@ def render_gnmic_script(
         action = cmd.get("action")
         path = str(cmd.get("path", ""))
         args = [
+            'GNMIC_PASSWORD="$SRL_PASSWORD"',
             "gnmic",
             "-a",
             shlex.quote(target_host),
             "-u",
             '"$SRL_USERNAME"',
-            "-p",
-            '"$SRL_PASSWORD"',
             "set",
             "--dry-run",
         ]
@@ -916,9 +1059,28 @@ def push_srlinux_jsonrpc(
     payload: dict[str, Any],
     *,
     insecure_lab_tls: bool = False,
+    allow_insecure_http_lab: bool = False,
     timeout_sec: int = 15,
 ) -> dict[str, Any]:
     """POST a JSON-RPC 2.0 payload to Nokia SR Linux using env-var credentials."""
+    parsed = urllib.parse.urlsplit(endpoint)
+    scheme = parsed.scheme.lower()
+    host = parsed.hostname or ""
+    if scheme not in ("http", "https") or not host:
+        raise ValueError(f"Invalid SR Linux endpoint URL: {sanitize_display(endpoint)}")
+
+    if scheme == "http" and not _is_loopback_host(host):
+        if not (allow_insecure_http_lab and _is_rfc1918_ip(host)):
+            raise ValueError(
+                "Refusing to send HTTP Basic Auth over plaintext http:// to non-loopback host "
+                f"{sanitize_display(host)}; use https:// or explicit RFC 1918 lab flag"
+            )
+
+    if insecure_lab_tls and not _is_rfc1918_ip(host):
+        raise ValueError(
+            f"--insecure-lab-tls is restricted strictly to RFC 1918 lab IPv4 addresses (got {sanitize_display(host)})"
+        )
+
     user = os.environ.get("SRL_USERNAME")
     secret = os.environ.get("SRL_PASSWORD")
     if not user or not secret:
@@ -936,19 +1098,30 @@ def push_srlinux_jsonrpc(
             "User-Agent": "WhiteDNS-Phase3-SOAR/1.0",
         },
     )
-    ctx: ssl.SSLContext | None = None
-    if endpoint.lower().startswith("https://"):
+    handlers: list[urllib.request.BaseHandler] = [_RefuseRedirectHandler()]
+    if scheme == "https":
         ctx = ssl.create_default_context()
         if insecure_lab_tls:
             ctx.check_hostname = False
             ctx.verify_mode = ssl.CERT_NONE
+        handlers.append(urllib.request.HTTPSHandler(context=ctx))
+    opener = urllib.request.build_opener(*handlers)
 
     try:
-        with urllib.request.urlopen(req, context=ctx, timeout=timeout_sec) as resp:
-            raw = resp.read().decode("utf-8")
+        with opener.open(req, timeout=timeout_sec) as resp:
+            raw_bytes = resp.read(MAX_HTTP_RESPONSE_BYTES + 1)
+            if len(raw_bytes) > MAX_HTTP_RESPONSE_BYTES:
+                raise RuntimeError(
+                    f"SR Linux JSON-RPC response exceeded {MAX_HTTP_RESPONSE_BYTES} byte safety cap"
+                )
+            raw = raw_bytes.decode("utf-8")
             return json.loads(raw) if raw.strip() else {"status": resp.status}
     except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")
+        err_bytes = exc.read(MAX_ERROR_BODY_CHARS + 1)
+        detail = _redact_secret_text(
+            err_bytes.decode("utf-8", errors="replace"),
+            extra_secrets=(secret, token),
+        )
         raise RuntimeError(f"SR Linux JSON-RPC HTTP {exc.code}: {detail}") from exc
 
 
@@ -971,7 +1144,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--push-srl", action="store_true", help="POST JSON-RPC payload to Nokia SR Linux (requires --apply).")
     p.add_argument("--rollback-srl", action="store_true", help="Build (and with --apply --push-srl, send) delete payload.")
     p.add_argument("--rollback-seq", type=int, nargs="*", default=[], help="Controller sequence IDs to roll back.")
-    p.add_argument("--insecure-lab-tls", action="store_true", help="Disable TLS verification for self-signed lab certs only.")
+    p.add_argument("--insecure-lab-tls", action="store_true", help="Disable TLS verification for RFC 1918 self-signed lab targets only.")
+    p.add_argument("--allow-insecure-http-lab", action="store_true", help="Allow plaintext http:// Basic Auth for RFC 1918 lab targets only.")
+    p.add_argument("--strict-evidence-sha256", action="store_true", help="Reject inputs whose evidence_sha256 is not valid 64-char hex.")
     return p
 
 
@@ -1005,6 +1180,7 @@ def main(argv: list[str] | None = None) -> int:
                 srl_endpoint,
                 rollback_payload,
                 insecure_lab_tls=args.insecure_lab_tls,
+                allow_insecure_http_lab=args.allow_insecure_http_lab,
             )
         elif args.push_srl and not args.apply:
             output["note"] = "Dry-run mode: --apply is required to POST rollback payload."
@@ -1012,10 +1188,14 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if not args.input or args.input == "-":
-        raw_text = sys.stdin.read()
+        raw_text = sys.stdin.read(MAX_INPUT_FILE_BYTES + 1)
+        if len(raw_text.encode("utf-8")) > MAX_INPUT_FILE_BYTES:
+            raise ValueError(f"Stdin payload exceeds maximum allowed size ({MAX_INPUT_FILE_BYTES} bytes)")
     else:
-        raw_text = Path(args.input).read_text(encoding="utf-8")
+        raw_text = read_text_bounded(args.input)
     payload = json.loads(raw_text)
+    if args.strict_evidence_sha256 and isinstance(payload, dict) and payload.get("evidence_sha256") is not None:
+        validate_evidence_sha256(str(payload.get("evidence_sha256")), strict=True)
 
     now = utc_now()
     findings = parse_input_findings(payload)
@@ -1065,6 +1245,7 @@ def main(argv: list[str] | None = None) -> int:
                 srl_endpoint,
                 srl_payload,
                 insecure_lab_tls=args.insecure_lab_tls,
+                allow_insecure_http_lab=args.allow_insecure_http_lab,
             )
         else:
             push_note = "No confirmed IPv4 entries to push to SR Linux."

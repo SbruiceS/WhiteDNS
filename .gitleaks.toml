@@ -1,0 +1,22 @@
+# Gitleaks configuration for WhiteDNS
+# Extends default secret-detection rules with narrow allowlists for synthetic unit-test fixtures.
+
+title = "WhiteDNS Gitleaks Config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Synthetic placeholder tokens in automation unit tests and documentation"
+paths = [
+  '''^tests/test_automation_engine\.cpp$''',
+  '''^labs/soar/README\.md$''',
+]
+regexes = [
+  '''ghp_1234567890abcdef''',
+  '''gho_abcdef123456''',
+  '''sk-proj-abc_123-xyz''',
+  '''eyJhbGciOiJIUzI1NiJ9\.abc\.def''',
+  '''<username>''',
+  '''<password>''',
+]

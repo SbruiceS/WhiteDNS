@@ -444,7 +444,8 @@ class GraphBuilder:
             )
             data = json.loads(proc.stdout or "{}")
             return [f"{i.get('kind')}:{i.get('earlier_id')}->{i.get('later_id')}" for i in data.get("issues", [])]
-        except Exception:
+        except Exception as exc:
+            print(f"WARNING: acl_check.py failed for {path}: {exc}", file=sys.stderr)
             return []
 
     def ingest_live_inspect(self, include_subnets: bool = True) -> int:

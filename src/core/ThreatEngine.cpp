@@ -1,3 +1,4 @@
+#include "whitedns/core/PathSafe.h"
 #include "whitedns/core/ThreatEngine.h"
 #include "whitedns/core/DnsMath.h"
 
@@ -9,6 +10,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <ctime>
 #include <iostream>
 #include <iterator>
 #include <map>
@@ -543,22 +545,34 @@ bool validate_threat_rules() {
     return ids.size() >= 100;
 }
 
-static std::string sha256_hex(const std::string& s) {
-#ifdef WHITEDNS_HAVE_OPENSSL
-    unsigned char out[32];
-    unsigned int len = 0;
-    if (EVP_Digest(s.data(), s.size(), out, &len, EVP_sha256(), nullptr) != 1) return "";
-    static const char* hexd = "0123456789abcdef";
-    std::string h;
-    h.resize(len * 2);
-    for (unsigned i = 0; i < len; ++i) {
-        h[2 * i] = hexd[out[i] >> 4];
-        h[2 * i + 1] = hexd[out[i] & 0xf];
+static std::string json_esc_local(const std::string& s) {
+    std::string out;
+    out.reserve(s.size() + 8);
+    static constexpr char kHex[] = "0123456789abcdef";
+    for (unsigned char c : s) {
+        switch (c) {
+            case '"':  out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\b': out += "\\b"; break;
+            case '\f': out += "\\f"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (c < 0x20u) {
+                    out += "\\u00";
+                    out.push_back(kHex[(c >> 4) & 0x0fu]);
+                    out.push_back(kHex[c & 0x0fu]);
+                } else {
+                    out.push_back(static_cast<char>(c));
+                }
+        }
     }
-    return h;
-#else
-    return "no-openssl";
-#endif
+    return out;
+}
+
+static std::string sha256_hex(const std::string& s) {
+    return sha256_hex_standalone(s);
 }
 
 ThreatDetectReport run_threat_detect(const std::string& qname) {
@@ -946,7 +960,30 @@ ThreatDetectReport run_threat_detect(const std::string& qname) {
     }
 
     std::ostringstream ev;
-    ev << qname << "|" << poison.verdict << "|" << path.klass << "|" << as.size();
+    ev << "{"
+       << "\"qname\":\"" << json_esc_local(qname) << "\""
+       << ",\"verdict\":\"" << json_esc_local(poison.verdict) << "\""
+       << ",\"dnssec_class\":\"" << json_esc_local(path.klass) << "\""
+       << ",\"observed_at\":\"" << static_cast<long long>(std::time(nullptr)) << "\""
+       << ",\"answers\":[";
+    bool first_a = true;
+    for (const auto& ip : as) {
+        if (!first_a) ev << ",";
+        ev << "\"" << json_esc_local(ip) << "\"";
+        first_a = false;
+    }
+    ev << "],\"findings\":[";
+    for (size_t i = 0; i < report.findings.size(); ++i) {
+        if (i > 0) ev << ",";
+        const auto& f = report.findings[i];
+        ev << "{\"rule_id\":\"" << json_esc_local(f.rule_id)
+           << "\",\"kind\":\"" << json_esc_local(f.kind)
+           << "\",\"confidence\":\"" << json_esc_local(f.confidence)
+           << "\",\"evidence_strength\":\"" << json_esc_local(f.evidence_strength)
+           << "\",\"stage\":\"" << json_esc_local(f.stage)
+           << "\",\"detail_sha256\":\"" << sha256_hex(f.detail) << "\"}";
+    }
+    ev << "]}";
     report.evidence_sha256 = sha256_hex(ev.str());
     return report;
 }

@@ -1,33 +1,35 @@
 #include "whitedns/DnsClient.h"
+#include "whitedns/core/TlsVerify.h"
 
 #include <algorithm>
 #include <array>
-#include <atomic>
-#include <cerrno>
 #include <cctype>
+#include <cerrno>
+#include <climits>
 #include <cstddef>
 #include <cstring>
 #include <iomanip>
+#include <mutex>
 #include <random>
 #include <sstream>
 #include <stdexcept>
 
-#ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
+#ifdef WHITEDNS_HAVE_OPENSSL
+#include <openssl/rand.h>
 #endif
-#include <winsock2.h>
-#include <ws2tcpip.h>
+
+#ifdef _WIN32
 using socket_t = SOCKET;
+using io_ret_t = int;
 constexpr socket_t invalid_socket_value = INVALID_SOCKET;
 #else
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <netdb.h>
-#include <sys/select.h>
 #include <sys/socket.h>
 #include <unistd.h>
 using socket_t = int;
+using io_ret_t = ssize_t;
 constexpr socket_t invalid_socket_value = -1;
 #endif
 
@@ -94,20 +96,10 @@ bool would_block_error() {
 }
 
 bool wait_for_socket(socket_t sock, bool write, std::chrono::milliseconds timeout) {
-#ifndef _WIN32
-    if (sock >= FD_SETSIZE) return false;
-#endif
-    if (timeout.count() <= 0) return false;
-    fd_set fds;
-    FD_ZERO(&fds);
-    FD_SET(sock, &fds);
-
-    timeval tv;
-    tv.tv_sec = static_cast<long>(timeout.count() / 1000);
-    tv.tv_usec = static_cast<long>((timeout.count() % 1000) * 1000);
-
-    int result = select(static_cast<int>(sock + 1), write ? nullptr : &fds, write ? &fds : nullptr, nullptr, &tv);
-    return result > 0 && FD_ISSET(sock, &fds);
+    long long ms = timeout.count();
+    if (ms <= 0) return false;
+    int wait_ms = ms > static_cast<long long>(INT_MAX) ? INT_MAX : static_cast<int>(ms);
+    return core::tls::wait_socket_fd(static_cast<core::tls::SocketFd>(sock), write, wait_ms);
 }
 
 void write_u16(std::vector<uint8_t>& out, uint16_t value) {
@@ -154,6 +146,7 @@ std::vector<uint8_t> encode_name(const std::string& domain) {
 std::string decode_name(const std::vector<uint8_t>& data, size_t& offset) {
     std::string name;
     size_t cursor = offset;
+    size_t wire_len = 0;
     size_t jumps = 0;
     bool jumped = false;
 
@@ -162,6 +155,10 @@ std::string decode_name(const std::vector<uint8_t>& data, size_t& offset) {
         if ((len & 0xc0) == 0xc0) {
             if (cursor + 1 >= data.size()) throw std::runtime_error("bad compression pointer");
             uint16_t pointer = static_cast<uint16_t>(((len & 0x3f) << 8) | data[cursor + 1]);
+            // RFC 1035: compression pointers must point strictly backwards to valid prior octets.
+            if (pointer >= data.size() || pointer >= cursor) {
+                throw std::runtime_error("bad compression pointer");
+            }
             if (!jumped) offset = cursor + 2;
             cursor = pointer;
             jumped = true;
@@ -169,11 +166,15 @@ std::string decode_name(const std::vector<uint8_t>& data, size_t& offset) {
             continue;
         }
         if (len == 0) {
+            if (wire_len + 1 > 255) throw std::runtime_error("dns name too long");
             if (!jumped) offset = cursor + 1;
             return name.empty() ? "." : name;
         }
+        if (len > 63) throw std::runtime_error("invalid dns label length");
+        wire_len += static_cast<size_t>(len) + 1;
+        if (wire_len + 1 > 255) throw std::runtime_error("dns name too long");
         ++cursor;
-        if (cursor + len > data.size()) throw std::runtime_error("bad dns name");
+        if (len > data.size() - cursor) throw std::runtime_error("bad dns name");
         if (!name.empty()) name.push_back('.');
         name.append(reinterpret_cast<const char*>(&data[cursor]), len);
         cursor += len;
@@ -298,16 +299,23 @@ std::string parse_record_value(const std::vector<uint8_t>& data, const DnsRecord
     }
 
     if (record.type == DNS_TYPE_NAPTR && rdlength >= 5) {
+        const size_t end = rdata_offset + rdlength;
         uint16_t order = read_u16(data, rdata_offset);
         uint16_t preference = read_u16(data, rdata_offset + 2);
         size_t cursor = rdata_offset + 4;
+        if (cursor >= end) return "<truncated naptr>";
         uint8_t flags_len = data[cursor++];
+        if (flags_len > end - cursor) return "<truncated naptr>";
         std::string flags(reinterpret_cast<const char*>(data.data() + cursor), flags_len);
         cursor += flags_len;
+        if (cursor >= end) return "<truncated naptr>";
         uint8_t service_len = data[cursor++];
+        if (service_len > end - cursor) return "<truncated naptr>";
         std::string service(reinterpret_cast<const char*>(data.data() + cursor), service_len);
         cursor += service_len;
+        if (cursor >= end) return "<truncated naptr>";
         uint8_t regexp_len = data[cursor++];
+        if (regexp_len > end - cursor) return "<truncated naptr>";
         std::string regexp(reinterpret_cast<const char*>(data.data() + cursor), regexp_len);
         cursor += regexp_len;
         std::string replacement = decode_name(data, cursor);
@@ -429,6 +437,9 @@ std::vector<uint8_t> query_udp(const std::string& server,
                                const std::vector<uint8_t>& query,
                                std::chrono::milliseconds timeout) {
     socket_runtime();
+    if (query.size() > 65535u) {
+        throw std::runtime_error("UDP DNS query exceeds maximum size");
+    }
 
     addrinfo hints{};
     hints.ai_socktype = SOCK_DGRAM;
@@ -445,28 +456,56 @@ std::vector<uint8_t> query_udp(const std::string& server,
     for (addrinfo* addr = resolved; addr != nullptr; addr = addr->ai_next) {
         socket_t sock = socket(addr->ai_family, addr->ai_socktype, addr->ai_protocol);
         if (sock == invalid_socket_value) continue;
+        set_nonblocking(sock, true);
 
-        int sent = sendto(sock, reinterpret_cast<const char*>(query.data()), static_cast<int>(query.size()), 0, addr->ai_addr, static_cast<int>(addr->ai_addrlen));
+        io_ret_t sent = sendto(sock, reinterpret_cast<const char*>(query.data()), static_cast<int>(query.size()), 0, addr->ai_addr, static_cast<int>(addr->ai_addrlen));
         if (sent < 0 || static_cast<size_t>(sent) != query.size()) {
             last_error = socket_error_message("sendto failed");
             close_socket(sock);
             continue;
         }
 
-        if (!wait_for_socket(sock, false, timeout)) {
-            last_error = "UDP query timed out";
-            close_socket(sock);
-            continue;
-        }
+        const auto deadline = std::chrono::steady_clock::now() + timeout;
+        bool got_valid = false;
+        while (std::chrono::steady_clock::now() < deadline) {
+            auto rem = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+            if (rem.count() <= 0 || !wait_for_socket(sock, false, rem)) {
+                last_error = "UDP query timed out";
+                break;
+            }
 
-        int received = recvfrom(sock, reinterpret_cast<char*>(response.data()), static_cast<int>(response.size()), 0, nullptr, nullptr);
-        close_socket(sock);
-        if (received > 0) {
+            sockaddr_storage peer{};
+#ifdef _WIN32
+            int peer_len = static_cast<int>(sizeof(peer));
+#else
+            socklen_t peer_len = sizeof(peer);
+#endif
+            io_ret_t received = recvfrom(sock, reinterpret_cast<char*>(response.data()),
+                                         static_cast<int>(response.size()), 0,
+                                         reinterpret_cast<sockaddr*>(&peer), &peer_len);
+            if (received < 0) {
+                if (would_block_error()) continue;
+#ifndef _WIN32
+                if (errno == EINTR) continue;
+#endif
+                last_error = socket_error_message("recvfrom failed");
+                break;
+            }
+            if (received == 0) continue;
+            // Verify responder IP and port match the queried resolver (RFC 5452).
+            if (!core::tls::sockaddr_matches_ip_port(reinterpret_cast<const sockaddr*>(&peer), addr->ai_addr)) {
+                last_error = "UDP responder mismatch";
+                continue;
+            }
             response.resize(static_cast<size_t>(received));
+            got_valid = true;
+            break;
+        }
+        close_socket(sock);
+        if (got_valid) {
             freeaddrinfo(resolved);
             return response;
         }
-        last_error = socket_error_message("recvfrom failed");
     }
 
     freeaddrinfo(resolved);
@@ -477,6 +516,9 @@ std::vector<uint8_t> query_tcp(const std::string& server,
                                const std::vector<uint8_t>& query,
                                std::chrono::milliseconds timeout) {
     socket_runtime();
+    if (query.size() > 65535u) {
+        throw std::runtime_error("DNS TCP query exceeds 65535 bytes");
+    }
 
     addrinfo hints{};
     hints.ai_socktype = SOCK_STREAM;
@@ -532,9 +574,12 @@ std::vector<uint8_t> query_tcp(const std::string& server,
         while (sent_total < framed.size()) {
             auto rem = remaining_ms();
             if (rem.count() <= 0 || !wait_for_socket(sock, true, rem)) break;
-            int sent = send(sock, reinterpret_cast<const char*>(framed.data() + sent_total), static_cast<int>(framed.size() - sent_total), 0);
+            io_ret_t sent = send(sock, reinterpret_cast<const char*>(framed.data() + sent_total), static_cast<int>(framed.size() - sent_total), 0);
             if (sent <= 0) {
                 if (sent < 0 && would_block_error()) continue;
+#ifndef _WIN32
+                if (sent < 0 && errno == EINTR) continue;
+#endif
                 break;
             }
             sent_total += static_cast<size_t>(sent);
@@ -545,9 +590,12 @@ std::vector<uint8_t> query_tcp(const std::string& server,
         while (length_read < length_buf.size()) {
             auto rem = remaining_ms();
             if (rem.count() <= 0 || !wait_for_socket(sock, false, rem)) break;
-            int received = recv(sock, reinterpret_cast<char*>(length_buf.data() + length_read), static_cast<int>(length_buf.size() - length_read), 0);
+            io_ret_t received = recv(sock, reinterpret_cast<char*>(length_buf.data() + length_read), static_cast<int>(length_buf.size() - length_read), 0);
             if (received <= 0) {
                 if (received < 0 && would_block_error()) continue;
+#ifndef _WIN32
+                if (received < 0 && errno == EINTR) continue;
+#endif
                 break;
             }
             length_read += static_cast<size_t>(received);
@@ -564,9 +612,12 @@ std::vector<uint8_t> query_tcp(const std::string& server,
         while (read_total < response_len) {
             auto rem = remaining_ms();
             if (rem.count() <= 0 || !wait_for_socket(sock, false, rem)) break;
-            int chunk = recv(sock, reinterpret_cast<char*>(response.data() + read_total), static_cast<int>(response_len - read_total), 0);
+            io_ret_t chunk = recv(sock, reinterpret_cast<char*>(response.data() + read_total), static_cast<int>(response_len - read_total), 0);
             if (chunk <= 0) {
                 if (chunk < 0 && would_block_error()) continue;
+#ifndef _WIN32
+                if (chunk < 0 && errno == EINTR) continue;
+#endif
                 break;
             }
             read_total += static_cast<size_t>(chunk);
@@ -585,9 +636,17 @@ std::vector<uint8_t> query_tcp(const std::string& server,
 }
 
 uint16_t next_query_id() {
-    static std::atomic<uint16_t> counter{0};
-    static const uint16_t seed = static_cast<uint16_t>(std::random_device{}());
-    return static_cast<uint16_t>(seed + counter.fetch_add(1));
+#ifdef WHITEDNS_HAVE_OPENSSL
+    unsigned char buf[2]{};
+    if (RAND_bytes(buf, 2) == 1) {
+        return static_cast<uint16_t>((static_cast<uint16_t>(buf[0]) << 8) | buf[1]);
+    }
+#endif
+    static std::mutex rng_mu;
+    std::lock_guard<std::mutex> lock(rng_mu);
+    static std::mt19937 rng{std::random_device{}()};
+    std::uniform_int_distribution<uint32_t> dist(0, 65535);
+    return static_cast<uint16_t>(dist(rng));
 }
 
 } // namespace

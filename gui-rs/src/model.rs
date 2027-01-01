@@ -7,6 +7,11 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// Upper bounds enforced while parsing untrusted graph JSON inputs.
+pub const MAX_GRAPH_BYTES: usize = 32 * 1024 * 1024;
+pub const MAX_GRAPH_NODES: usize = 100_000;
+pub const MAX_GRAPH_EDGES: usize = 500_000;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GraphNode {
     pub id: usize,
@@ -185,6 +190,13 @@ impl GraphDocument {
     }
 
     pub fn parse_auto(json_text: &str, fallback_title: &str) -> Result<Self, String> {
+        if json_text.len() > MAX_GRAPH_BYTES {
+            return Err(format!(
+                "Graph JSON exceeds maximum allowed size ({} bytes > {MAX_GRAPH_BYTES} bytes).",
+                json_text.len()
+            ));
+        }
+
         let val: serde_json::Value =
             serde_json::from_str(json_text).map_err(|e| format!("Invalid JSON: {e}"))?;
 
@@ -211,6 +223,12 @@ impl GraphDocument {
 
         let mut id_map: BTreeMap<usize, usize> = BTreeMap::new();
         if let Some(arr) = val.get("nodes").and_then(|v| v.as_array()) {
+            if arr.len() > MAX_GRAPH_NODES {
+                return Err(format!(
+                    "Graph exceeds maximum node count ({} > {MAX_GRAPH_NODES}).",
+                    arr.len()
+                ));
+            }
             for item in arr {
                 let orig_id = item.get("id").and_then(|v| v.as_u64()).unwrap_or(doc.nodes.len() as u64) as usize;
                 let idx = doc.nodes.len();
@@ -241,6 +259,12 @@ impl GraphDocument {
         }
 
         if let Some(arr) = val.get("edges").and_then(|v| v.as_array()) {
+            if arr.len() > MAX_GRAPH_EDGES {
+                return Err(format!(
+                    "Graph exceeds maximum edge count ({} > {MAX_GRAPH_EDGES}).",
+                    arr.len()
+                ));
+            }
             for item in arr {
                 let s_orig = item.get("src").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
                 let d_orig = item.get("dst").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
@@ -279,6 +303,12 @@ impl GraphDocument {
 
         let mut str_to_idx: BTreeMap<String, usize> = BTreeMap::new();
         if let Some(arr) = val.get("nodes").and_then(|v| v.as_array()) {
+            if arr.len() > MAX_GRAPH_NODES {
+                return Err(format!(
+                    "Graph exceeds maximum node count ({} > {MAX_GRAPH_NODES}).",
+                    arr.len()
+                ));
+            }
             for item in arr {
                 let raw_id = item.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
                 if raw_id.is_empty() {
@@ -346,6 +376,12 @@ impl GraphDocument {
         }
 
         if let Some(arr) = val.get("edges").and_then(|v| v.as_array()) {
+            if arr.len() > MAX_GRAPH_EDGES {
+                return Err(format!(
+                    "Graph exceeds maximum edge count ({} > {MAX_GRAPH_EDGES}).",
+                    arr.len()
+                ));
+            }
             for item in arr {
                 let s = item.get("source").and_then(|v| v.as_str()).unwrap_or("");
                 let d = item.get("target").and_then(|v| v.as_str()).unwrap_or("");
@@ -368,5 +404,39 @@ impl GraphDocument {
         doc.recompute_degrees();
         doc.notes.push("Loaded WhiteDNS Research Knowledge Graph (111 arXiv papers). Run Analytics -> Recompute to compute PageRank/Louvain/HITS.".to_string());
         Ok(doc)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_auto_rejects_oversized_payload() {
+        let huge = " ".repeat(MAX_GRAPH_BYTES + 1);
+        let err = GraphDocument::parse_auto(&huge, "huge").expect_err("must reject oversized JSON");
+        assert!(err.contains("maximum allowed size"));
+    }
+
+    #[test]
+    fn parse_auto_accepts_minimal_live_graph() {
+        let raw = r#"{"nodes":[{"id":0,"key":"example.com","type":"Domain"}],"edges":[]}"#;
+        let doc = GraphDocument::parse_auto(raw, "example.com").expect("valid graph");
+        assert_eq!(doc.nodes.len(), 1);
+        assert_eq!(doc.edges.len(), 0);
+    }
+
+    #[test]
+    fn parse_auto_rejects_excessive_node_count() {
+        let mut nodes = String::from(r#"{"nodes":["#);
+        for i in 0..=MAX_GRAPH_NODES {
+            if i > 0 {
+                nodes.push(',');
+            }
+            nodes.push_str("{}");
+        }
+        nodes.push_str(r#"],"edges":[]}"#);
+        let err = GraphDocument::parse_auto(&nodes, "many").expect_err("must reject node overflow");
+        assert!(err.contains("maximum node count"));
     }
 }

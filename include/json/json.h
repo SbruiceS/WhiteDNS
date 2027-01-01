@@ -5,6 +5,7 @@
 #include <iterator>
 #include <map>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -25,6 +26,9 @@ enum ValueType {
 
 class Value {
 public:
+    static constexpr size_t kMaxJsonArraySize = 1000000;
+    static constexpr int kMaxJsonDepth = 64;
+
     Value() = default;
     explicit Value(ValueType type) : type_(type) {}
     Value(const char* value) : type_(stringValue), string_value_(value ? value : "") {}
@@ -111,6 +115,9 @@ public:
             type_ = arrayValue;
             array_value_.clear();
         }
+        if (array_value_.size() >= kMaxJsonArraySize) {
+            throw std::length_error("Json::Value array exceeds kMaxJsonArraySize");
+        }
         array_value_.push_back(value);
     }
 
@@ -151,6 +158,9 @@ public:
         if (type_ != arrayValue) {
             type_ = arrayValue;
             array_value_.clear();
+        }
+        if (index >= kMaxJsonArraySize) {
+            throw std::length_error("Json::Value array index exceeds kMaxJsonArraySize");
         }
         if (index >= array_value_.size()) array_value_.resize(index + 1);
         return array_value_[index];
@@ -202,6 +212,10 @@ private:
     }
 
     void write(std::ostringstream& out, int depth) const {
+        if (depth > kMaxJsonDepth) {
+            out << "null";
+            return;
+        }
         switch (type_) {
             case nullValue:
                 out << "null";

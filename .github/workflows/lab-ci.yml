@@ -1,33 +1,66 @@
 name: lab-ci
+
 on:
   push:
     branches: [main]
     paths:
       - "docker-compose.yml"
+      - "Dockerfile*"
       - ".env.example"
       - "labs/**"
+      - "rules/**"
+      - "workpapers/**"
+      - "docs/schema/**"
+      - "ci/**"
+      - "scripts/**"
+      - "gui-rs/run-wsl.sh"
       - ".github/workflows/lab-ci.yml"
   pull_request:
     paths:
       - "docker-compose.yml"
+      - "Dockerfile*"
       - ".env.example"
       - "labs/**"
+      - "rules/**"
+      - "workpapers/**"
+      - "docs/schema/**"
+      - "ci/**"
+      - "scripts/**"
+      - "gui-rs/run-wsl.sh"
       - ".github/workflows/lab-ci.yml"
   workflow_dispatch:
     inputs:
       pull_images:
         description: "Verify pulling Containerlab and Nokia SR Linux images"
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   validate-lab-configs:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v7
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install validation dependencies
+        run: python3 -m pip install --disable-pip-version-check pyyaml jsonschema
 
       - name: Validate docker-compose.yml schema
         run: docker compose -f docker-compose.yml config --quiet
@@ -100,17 +133,82 @@ jobs:
           print("OK: Compose + all 3 phases validated with zero collisions.")
           PY
 
-      - name: Validate shell scripts syntax
+      - name: Validate JSON Schema, rule catalog, and workpapers
         run: |
-          for s in labs/up.sh labs/dns/scripts/*.sh labs/fabric/scripts/*.sh; do
+          python3 - <<'PY'
+          import json, pathlib
+          from jsonschema import Draft202012Validator
+
+          schema_path = pathlib.Path("docs/schema/whitedns.observation.v3.json")
+          schema = json.loads(schema_path.read_text(encoding="utf-8"))
+          Draft202012Validator.check_schema(schema)
+          print(f"OK: valid JSON Schema Draft 2020-12: {schema_path}")
+
+          catalog_path = pathlib.Path("rules/catalog.json")
+          catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+          assert catalog.get("schema") == "whitedns.rules.v1", "Unexpected rules catalog schema"
+          assert isinstance(catalog.get("rules"), list) and len(catalog["rules"]) > 0, "Empty rules catalog"
+          seen_ids = set()
+          for rule in catalog["rules"]:
+              rid = rule.get("id")
+              assert rid and rid not in seen_ids, f"Duplicate or missing rule id: {rid}"
+              seen_ids.add(rid)
+              for field in ("version", "severity", "confidence", "class", "description"):
+                  assert field in rule, f"Rule {rid} missing {field}"
+          print(f"OK: validated {len(seen_ids)} rules in {catalog_path}")
+
+          wp_files = sorted(pathlib.Path("workpapers").glob("*.json"))
+          assert wp_files, "No workpaper JSON files found"
+          for wp in wp_files:
+              doc = json.loads(wp.read_text(encoding="utf-8"))
+              assert isinstance(doc, dict), f"{wp} must be a JSON object"
+              assert "controls" in doc or "schema" in doc, f"{wp} missing top-level controls/schema key"
+          print(f"OK: validated {len(wp_files)} workpaper JSON files")
+          PY
+
+      - name: Validate all shell scripts syntax (bash -n)
+        run: |
+          set -euo pipefail
+          mapfile -t scripts < <(find labs gui-rs ci scripts -type f -name '*.sh' | sort)
+          if [ "${#scripts[@]}" -eq 0 ]; then
+            echo "::error::No shell scripts found"
+            exit 1
+          fi
+          for s in "${scripts[@]}"; do
+            echo "Checking syntax: $s"
             bash -n "$s"
           done
 
+      - name: Lint shell scripts with shellcheck
+        run: |
+          set -euo pipefail
+          mapfile -t scripts < <(find labs gui-rs ci scripts -type f -name '*.sh' | sort)
+          shellcheck --severity=error "${scripts[@]}"
+
+      - name: Lint Dockerfile with hadolint
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          dockerfile: Dockerfile
+          failure-threshold: error
+
+      - name: Lint Dockerfile.linux with hadolint
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          dockerfile: Dockerfile.linux
+          failure-threshold: error
+
       - name: Verify Containerlab graph automation & risk filter
         run: |
-          python3 labs/fabric/scripts/clab-graph.py --all-labs --out /tmp/clab_all.json
-          python3 labs/fabric/scripts/clab-graph.py --all-labs --risk-level high --exclude-benign --out /tmp/clab_high.json
-          python3 -c "import json; a=json.load(open('/tmp/clab_all.json')); h=json.load(open('/tmp/clab_high.json')); assert len(a['nodes'])>=20 and len(a['edges'])>=25 and len(h['nodes'])>=2; print('clab-graph OK:', len(a['nodes']), 'nodes,', len(a['edges']), 'edges,', len(h['nodes']), 'high-risk')"
+          set -euo pipefail
+          python3 labs/fabric/scripts/clab-graph.py --all-labs --out "$RUNNER_TEMP/clab_all.json"
+          python3 labs/fabric/scripts/clab-graph.py --all-labs --risk-level high --exclude-benign --out "$RUNNER_TEMP/clab_high.json"
+          python3 - "$RUNNER_TEMP/clab_all.json" "$RUNNER_TEMP/clab_high.json" <<'PY'
+          import json, sys
+          a = json.load(open(sys.argv[1], encoding="utf-8"))
+          h = json.load(open(sys.argv[2], encoding="utf-8"))
+          assert len(a["nodes"]) >= 20 and len(a["edges"]) >= 25 and len(h["nodes"]) >= 2
+          print("clab-graph OK:", len(a["nodes"]), "nodes,", len(a["edges"]), "edges,", len(h["nodes"]), "high-risk")
+          PY
 
       - name: Run Phase 1, 2, and 3 unit tests
         run: |
@@ -118,9 +216,20 @@ jobs:
           python3 -m unittest discover -s labs/fabric/tests -v
           python3 -m unittest discover -s labs/soar/tests -v
 
-      - name: Verify GHCR images are publicly pullable (manual dispatch)
+      - name: Verify GHCR image manifests from docker-compose.yml (manual dispatch)
         if: github.event_name == 'workflow_dispatch' && inputs.pull_images
         run: |
-          docker manifest inspect ghcr.io/srl-labs/clab:latest >/dev/null
-          docker manifest inspect ghcr.io/nokia/srlinux:25.3.3 >/dev/null
-          echo "OK: Both Containerlab and Nokia SR Linux manifests are reachable."
+          set -euo pipefail
+          python3 - <<'PY' > "$RUNNER_TEMP/compose-images.txt"
+          import yaml, pathlib
+          compose = yaml.safe_load(pathlib.Path("docker-compose.yml").read_text(encoding="utf-8"))
+          for cfg in compose.get("services", {}).values():
+              img = cfg.get("image")
+              if img:
+                  print(img)
+          PY
+          while IFS= read -r img; do
+            echo "Inspecting manifest: $img"
+            docker manifest inspect "$img" >/dev/null
+          done < "$RUNNER_TEMP/compose-images.txt"
+          echo "OK: All compose image manifests are reachable."

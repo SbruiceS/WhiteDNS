@@ -1,53 +1,140 @@
 name: domain-scan
+
 on:
   workflow_dispatch:
     inputs:
       domain:
-        description: Name you are allowed to assess
+        description: Authorized domain (RFC 1035 FQDN) to assess
         required: true
+        type: string
         default: google.com
       fail_on:
-        description: warning, degraded, exposed, or never
+        description: Severity posture threshold that fails the workflow
         required: true
+        type: choice
         default: degraded
+        options:
+          - warning
+          - degraded
+          - exposed
+          - never
   schedule:
     - cron: "0 6 * * 1"
-  pull_request:
+
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   scan:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v7
-      - run: sudo apt-get update && sudo apt-get install -y cmake g++ libssl-dev libjsoncpp-dev
-      - run: chmod +x ci/scan.sh
-      - name: audit
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate scan inputs
+        id: validate
+        env:
+          INPUT_DOMAIN: ${{ github.event.inputs.domain || 'google.com' }}
+          INPUT_FAIL_ON: ${{ github.event.inputs.fail_on || 'degraded' }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
-          DOMAIN="${{ github.event.inputs.domain || 'google.com' }}"
-          FAIL="${{ github.event.inputs.fail_on || 'never' }}"
-          if [ "${{ github.event_name }}" = "pull_request" ]; then FAIL=never; fi
-          WHITEDNS_DOMAIN="$DOMAIN" WHITEDNS_FAIL_ON="$FAIL" ci/scan.sh
-      - uses: actions/upload-artifact@v7
+          set -euo pipefail
+          DOMAIN="${INPUT_DOMAIN,,}"
+          DOMAIN="${DOMAIN%.}"
+          if [ "${#DOMAIN}" -lt 4 ] || [ "${#DOMAIN}" -gt 253 ]; then
+            echo "::error::Invalid domain length (must be 4-253 chars)."
+            exit 1
+          fi
+          FQDN_REGEX='^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$'
+          if ! [[ "$DOMAIN" =~ $FQDN_REGEX ]]; then
+            echo "::error::Invalid domain: must be a strict RFC 1035 FQDN."
+            exit 1
+          fi
+          case "$INPUT_FAIL_ON" in
+            warning|degraded|exposed|never)
+              FAIL_ON="$INPUT_FAIL_ON"
+              ;;
+            *)
+              echo "::error::Invalid fail_on value: allowed are warning, degraded, exposed, never."
+              exit 1
+              ;;
+          esac
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            FAIL_ON="never"
+          fi
+          printf 'domain=%s\n' "$DOMAIN" >> "$GITHUB_OUTPUT"
+          printf 'fail_on=%s\n' "$FAIL_ON" >> "$GITHUB_OUTPUT"
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake g++ libssl-dev libjsoncpp-dev
+
+      - name: Run authorized domain audit
+        env:
+          WHITEDNS_DOMAIN: ${{ steps.validate.outputs.domain }}
+          WHITEDNS_FAIL_ON: ${{ steps.validate.outputs.fail_on }}
+        run: |
+          set -euo pipefail
+          chmod +x ci/scan.sh
+          sh ./ci/scan.sh
+
+      - name: Upload audit artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: whitedns-audit
+          retention-days: 14
           path: |
             build/audit.json
             build/metrics.prom
-      - name: email on failure
-        if: failure()
-        uses: dawidd6/action-send-mail@v25
+
+      - name: Prepare failure notification
+        id: mail_check
+        if: failure() && github.event_name != 'pull_request'
+        env:
+          MAIL_SERVER: ${{ secrets.MAIL_SERVER }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+          MAIL_FROM: ${{ secrets.MAIL_FROM }}
+          VALID_DOMAIN: ${{ steps.validate.outputs.domain }}
+          EVENT_NAME: ${{ github.event_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [ -n "$MAIL_SERVER" ] && [ -n "$MAIL_TO" ] && [ -n "$MAIL_FROM" ]; then
+            printf 'configured=true\n' >> "$GITHUB_OUTPUT"
+          else
+            printf 'configured=false\n' >> "$GITHUB_OUTPUT"
+            echo "SMTP secrets not configured; skipping email alert."
+            exit 0
+          fi
+          {
+            printf 'Domain scan failed.\n'
+            printf 'Domain: %s\n' "${VALID_DOMAIN:-unknown}"
+            printf 'Trigger: %s\n' "$EVENT_NAME"
+            printf 'Run: %s\n' "$RUN_URL"
+            printf 'Artifacts: whitedns-audit (audit.json, metrics.prom)\n'
+          } > "$RUNNER_TEMP/mail-body.txt"
+
+      - name: Email on failure
+        if: failure() && github.event_name != 'pull_request' && steps.mail_check.outputs.configured == 'true'
+        uses: dawidd6/action-send-mail@23dcd4cda5c371c0d0ce1dc09d65d627bf91018d # v25
         with:
           server_address: ${{ secrets.MAIL_SERVER }}
           server_port: ${{ secrets.MAIL_PORT }}
+          require_tls: true
           username: ${{ secrets.MAIL_USERNAME }}
           password: ${{ secrets.MAIL_PASSWORD }}
-          subject: WhiteDNS scan failed for ${{ github.event.inputs.domain || 'google.com' }}
+          subject: WhiteDNS scan failed for ${{ steps.validate.outputs.domain }}
           to: ${{ secrets.MAIL_TO }}
           from: ${{ secrets.MAIL_FROM }}
-          body: |
-            Domain scan failed.
-            Domain: ${{ github.event.inputs.domain || 'google.com' }}
-            Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-            Artifacts: whitedns-audit (audit.json, metrics.prom)
+          body: file://${{ runner.temp }}/mail-body.txt

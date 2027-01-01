@@ -1,11 +1,7 @@
 #include "whitedns/HttpScanner.h"
+#include "whitedns/core/TlsVerify.h"
 
 #ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <winsock2.h>
-#include <ws2tcpip.h>
 #include <windows.h>
 #include <winhttp.h>
 #pragma comment(lib, "Ws2_32.lib")
@@ -15,7 +11,6 @@ constexpr socket_t invalid_socket_value = INVALID_SOCKET;
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <netdb.h>
-#include <sys/select.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #include <cstring>
@@ -24,8 +19,10 @@ constexpr socket_t invalid_socket_value = -1;
 #endif
 
 #include <algorithm>
-#include <chrono>
+#include <atomic>
 #include <cctype>
+#include <chrono>
+#include <climits>
 #include <mutex>
 #include <sstream>
 #include <stdexcept>
@@ -54,18 +51,6 @@ SocketRuntime& socket_runtime() {
     return runtime;
 }
 
-void close_socket(socket_t sock) {
-#ifdef _WIN32
-    closesocket(sock);
-#else
-    close(sock);
-#endif
-}
-
-bool is_alpha_digit(char c) {
-    return std::isalnum(static_cast<unsigned char>(c));
-}
-
 std::string lowercase(std::string input) {
     std::transform(input.begin(), input.end(), input.begin(), [](unsigned char c) {
         return static_cast<char>(std::tolower(c));
@@ -73,17 +58,54 @@ std::string lowercase(std::string input) {
     return input;
 }
 
-bool wait_for_socket(socket_t sock, bool write, std::chrono::milliseconds timeout) {
-    fd_set fds;
-    FD_ZERO(&fds);
-    FD_SET(sock, &fds);
+bool resolve_and_validate_host(const std::string& host,
+                               int port,
+                               bool allow_private,
+                               addrinfo** resolved_out,
+                               std::string& error_out) {
+    *resolved_out = nullptr;
+    addrinfo hints{};
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    addrinfo* resolved = nullptr;
+    if (getaddrinfo(host.c_str(), std::to_string(port).c_str(), &hints, &resolved) != 0) {
+        error_out = "failed to resolve host";
+        return false;
+    }
+    bool any_addr = false;
+    bool all_allowed = true;
+    for (addrinfo* addr = resolved; addr != nullptr; addr = addr->ai_next) {
+        any_addr = true;
+        if (!core::tls::is_sockaddr_allowed(addr->ai_addr, allow_private)) {
+            all_allowed = false;
+        }
+    }
+    if (!any_addr || !all_allowed) {
+        freeaddrinfo(resolved);
+        error_out = "ssrf/blocked-ip";
+        return false;
+    }
+    *resolved_out = resolved;
+    return true;
+}
 
-    timeval tv;
-    tv.tv_sec = static_cast<long>(timeout.count() / 1000);
-    tv.tv_usec = static_cast<long>((timeout.count() % 1000) * 1000);
-
-    int result = select(static_cast<int>(sock + 1), write ? nullptr : &fds, write ? &fds : nullptr, nullptr, &tv);
-    return result > 0 && FD_ISSET(sock, &fds);
+void parse_header_block(const std::string& header_block,
+                        std::map<std::string, std::string>& headers,
+                        std::string& server_header,
+                        std::string& location) {
+    std::istringstream header_stream(header_block);
+    std::string line;
+    while (std::getline(header_stream, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        size_t colon = line.find(':');
+        if (colon == std::string::npos) continue;
+        std::string name = lowercase(line.substr(0, colon));
+        std::string value = line.substr(colon + 1);
+        while (!value.empty() && (value.front() == ' ' || value.front() == '\t')) value.erase(value.begin());
+        headers[name] = value;
+        if (name == "server") server_header = value;
+        if (name == "location") location = value;
+    }
 }
 
 std::string socket_error_message(const std::string& prefix) {
@@ -92,14 +114,6 @@ std::string socket_error_message(const std::string& prefix) {
 #else
     return prefix + ": " + std::strerror(errno);
 #endif
-}
-
-std::string serialize_headers(const std::map<std::string, std::string>& headers) {
-    std::ostringstream result;
-    for (const auto& header : headers) {
-        result << header.first << ": " << header.second << "\n";
-    }
-    return result.str();
 }
 
 #ifdef _WIN32
@@ -142,7 +156,9 @@ std::string build_redirect_url(const std::string& scheme,
     }
 
     std::ostringstream target;
-    target << scheme << "://" << host;
+    std::string host_part = (core::tls::is_ip_literal(host) && host.find(':') != std::string::npos)
+        ? ("[" + host + "]") : host;
+    target << scheme << "://" << host_part;
     if ((scheme == "http" && port != 80) || (scheme == "https" && port != 443)) {
         target << ":" << port;
     }
@@ -172,43 +188,10 @@ bool HttpScanner::parse_url(const std::string& url,
                             int& port,
                             std::string& path) const {
     std::string normalized = url;
-    if (normalized.rfind("http://", 0) == 0) {
-        scheme = "http";
-        normalized.erase(0, 7);
-        port = 80;
-    } else if (normalized.rfind("https://", 0) == 0) {
-        scheme = "https";
-        normalized.erase(0, 8);
-        port = 443;
-    } else {
-        scheme = "http";
-        port = 80;
+    if (normalized.find("://") == std::string::npos) {
+        normalized = "http://" + normalized;
     }
-
-    size_t path_start = normalized.find('/');
-    path = path_start == std::string::npos ? "/" : normalized.substr(path_start);
-    host = path_start == std::string::npos ? normalized : normalized.substr(0, path_start);
-
-    if (host.empty()) {
-        return false;
-    }
-
-    size_t colon = host.find(':');
-    if (colon != std::string::npos) {
-        std::string port_text = host.substr(colon + 1);
-        host = host.substr(0, colon);
-        try {
-            port = std::stoi(port_text);
-        } catch (...) {
-            return false;
-        }
-    }
-
-    if (host.empty() || !is_alpha_digit(host[0])) {
-        return false;
-    }
-
-    return true;
+    return core::tls::parse_url_parts(normalized, scheme, host, port, path);
 }
 
 #ifndef _WIN32
@@ -225,103 +208,106 @@ HttpProbeResult HttpScanner::probe_https_url(const std::string& url) {
         result.error = "invalid URL";
         return result;
     }
+    if (!core::tls::validate_url_target("https://" + (core::tls::is_ip_literal(result.host) && result.host.find(':') != std::string::npos ? "[" + result.host + "]" : result.host) + ":" + std::to_string(result.port) + result.path, false, &result.error)) {
+        return result;
+    }
 
 #ifndef WHITEDNS_HAVE_OPENSSL
     result.error = "HTTPS probe requires OpenSSL on this platform";
     return result;
 #else
-    addrinfo hints{};
-    hints.ai_family = AF_UNSPEC;
-    hints.ai_socktype = SOCK_STREAM;
     addrinfo* resolved = nullptr;
-    if (getaddrinfo(result.host.c_str(), std::to_string(result.port).c_str(), &hints, &resolved) != 0) {
-        result.error = "failed to resolve host";
+    if (!resolve_and_validate_host(result.host, result.port, false, &resolved, result.error)) {
         return result;
     }
 
-    socket_t sock = invalid_socket_value;
+    int effective_timeout = timeout_ms_ > 0 ? timeout_ms_ : core::tls::kDefaultNetTimeoutMs;
+    core::tls::SocketFd sock = core::tls::kInvalidSocketFd;
     for (addrinfo* addr = resolved; addr != nullptr; addr = addr->ai_next) {
-        sock = socket(addr->ai_family, addr->ai_socktype, addr->ai_protocol);
-        if (sock == invalid_socket_value) continue;
-        if (connect(sock, addr->ai_addr, static_cast<int>(addr->ai_addrlen)) == 0) break;
-        close_socket(sock);
-        sock = invalid_socket_value;
+        if (!core::tls::is_sockaddr_allowed(addr->ai_addr, false)) continue;
+        sock = core::tls::connect_nonblocking_with_timeout(
+            addr->ai_addr, addr->ai_addrlen, addr->ai_family, addr->ai_socktype, addr->ai_protocol,
+            effective_timeout);
+        if (sock != core::tls::kInvalidSocketFd) break;
     }
     freeaddrinfo(resolved);
-    if (sock == invalid_socket_value) {
+    if (sock == core::tls::kInvalidSocketFd) {
         result.error = "TLS TCP connect failed";
         return result;
     }
     result.tls_port_open = true;
 
     SSL_CTX* ctx = SSL_CTX_new(TLS_client_method());
-    if (!ctx) {
-        close_socket(sock);
-        result.error = "SSL_CTX_new failed";
+    if (!ctx || !core::tls::configure_strict_tls_ctx(ctx)) {
+        if (ctx) SSL_CTX_free(ctx);
+        core::tls::close_socket_fd(sock);
+        result.error = "SSL_CTX setup failed";
         return result;
     }
-    SSL_CTX_set_default_verify_paths(ctx);
     SSL* ssl = SSL_new(ctx);
-    SSL_set_tlsext_host_name(ssl, result.host.c_str());
-    SSL_set_fd(ssl, sock);
-    if (SSL_connect(ssl) != 1) {
+    if (!ssl || !core::tls::configure_tls_host_verify(ssl, result.host, true) ||
+        SSL_set_fd(ssl, static_cast<int>(sock)) != 1) {
+        if (ssl) SSL_free(ssl);
+        SSL_CTX_free(ctx);
+        core::tls::close_socket_fd(sock);
+        result.error = "SSL setup failed";
+        return result;
+    }
+    if (!core::tls::ssl_connect_with_timeout(ssl, sock, effective_timeout)) {
         result.error = "TLS handshake failed";
         SSL_free(ssl);
         SSL_CTX_free(ctx);
-        close_socket(sock);
+        core::tls::close_socket_fd(sock);
+        return result;
+    }
+    if (!core::tls::verify_tls_post_handshake(ssl)) {
+        result.error = "TLS certificate verification failed";
+        SSL_free(ssl);
+        SSL_CTX_free(ctx);
+        core::tls::close_socket_fd(sock);
         return result;
     }
 
     std::ostringstream request;
+    std::string host_hdr = (core::tls::is_ip_literal(result.host) && result.host.find(':') != std::string::npos)
+        ? ("[" + result.host + "]") : result.host;
     request << "GET " << result.path << " HTTP/1.1\r\n"
-            << "Host: " << result.host << "\r\n"
+            << "Host: " << host_hdr << "\r\n"
             << "User-Agent: WhiteDNS-Enterprise/1.0\r\n"
             << "Connection: close\r\n\r\n";
     std::string req = request.str();
-    SSL_write(ssl, req.data(), static_cast<int>(req.size()));
-
-    std::string buffer;
-    char chunk[2048];
-    for (int i = 0; i < 32; ++i) {
-        int n = SSL_read(ssl, chunk, sizeof(chunk));
-        if (n <= 0) break;
-        buffer.append(chunk, static_cast<size_t>(n));
-        if (buffer.size() > 8192) break;
+    if (!core::tls::ssl_write_all_with_timeout(ssl, sock, req.data(), req.size(), effective_timeout)) {
+        result.error = "TLS write failed";
+        SSL_free(ssl);
+        SSL_CTX_free(ctx);
+        core::tls::close_socket_fd(sock);
+        return result;
     }
 
+    std::string raw_headers;
+    std::string body;
+    std::string http_err;
+    bool ok = core::tls::read_http_response_ssl(
+        ssl, sock, effective_timeout,
+        core::tls::kMaxHttpHeaderBytes, core::tls::kMaxHttpBodyBytes,
+        fetch_body_, result.status_code, raw_headers, body, http_err);
     SSL_shutdown(ssl);
     SSL_free(ssl);
     SSL_CTX_free(ctx);
-    close_socket(sock);
+    core::tls::close_socket_fd(sock);
 
-    if (buffer.empty()) {
-        result.error = "empty HTTPS response";
+    if (!ok) {
+        result.error = http_err.empty() ? "empty HTTPS response" : http_err;
         return result;
     }
     result.reachable = true;
-    std::istringstream status_stream(buffer.substr(0, buffer.find('\n')));
-    std::string http_version;
-    status_stream >> http_version >> result.status_code;
-
-    size_t header_end = buffer.find("\r\n\r\n");
-    size_t header_start = buffer.find("\r\n");
-    if (header_end != std::string::npos && header_start != std::string::npos) {
-        std::istringstream header_stream(buffer.substr(header_start + 2, header_end - header_start - 2));
-        std::string line;
-        while (std::getline(header_stream, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            size_t colon = line.find(':');
-            if (colon == std::string::npos) continue;
-            std::string name = lowercase(line.substr(0, colon));
-            std::string value = line.substr(colon + 1);
-            while (!value.empty() && (value.front() == ' ' || value.front() == '\t')) value.erase(value.begin());
-            result.headers[name] = value;
-            if (name == "server") result.server_header = value;
-            if (name == "location") result.location = value;
-        }
+    size_t header_start = raw_headers.find("\r\n");
+    if (header_start != std::string::npos) {
+        parse_header_block(raw_headers.substr(header_start + 2),
+                           result.headers, result.server_header, result.location);
     }
-    if (fetch_body_ && header_end != std::string::npos) {
-        result.body_preview = buffer.substr(header_end + 4, 512);
+    if (fetch_body_ && !body.empty()) {
+        result.body_preview = body.substr(0, 512);
     }
     return result;
 #endif
@@ -338,7 +324,19 @@ HttpProbeResult HttpScanner::probe_https_url(const std::string& url) {
         result.error = "invalid URL";
         return result;
     }
+    std::string host_url = (core::tls::is_ip_literal(result.host) && result.host.find(':') != std::string::npos)
+        ? ("[" + result.host + "]") : result.host;
+    if (!core::tls::validate_url_target("https://" + host_url + ":" + std::to_string(result.port) + result.path, false, &result.error)) {
+        return result;
+    }
 
+    addrinfo* resolved = nullptr;
+    if (!resolve_and_validate_host(result.host, result.port, false, &resolved, result.error)) {
+        return result;
+    }
+    freeaddrinfo(resolved);
+
+    int effective_timeout = timeout_ms_ > 0 ? timeout_ms_ : core::tls::kDefaultNetTimeoutMs;
     HINTERNET session = WinHttpOpen(
         utf8_to_wstring("WhiteDNS-Enterprise/1.0").c_str(),
         WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
@@ -347,6 +345,12 @@ HttpProbeResult HttpScanner::probe_https_url(const std::string& url) {
         0);
     if (!session) {
         result.error = "WinHTTP session failed";
+        return result;
+    }
+
+    if (!WinHttpSetTimeouts(session, effective_timeout, effective_timeout, effective_timeout, effective_timeout)) {
+        result.error = "WinHTTP timeout setup failed";
+        WinHttpCloseHandle(session);
         return result;
     }
 
@@ -375,6 +379,10 @@ HttpProbeResult HttpScanner::probe_https_url(const std::string& url) {
         WinHttpCloseHandle(session);
         return result;
     }
+
+    // Disable automatic redirects so every hop passes SSRF validation.
+    DWORD disable_flags = WINHTTP_DISABLE_REDIRECTS;
+    WinHttpSetOption(request, WINHTTP_OPTION_DISABLE_FEATURE, &disable_flags, sizeof(disable_flags));
 
     BOOL sent = WinHttpSendRequest(request,
                                    WINHTTP_NO_ADDITIONAL_HEADERS,
@@ -406,35 +414,33 @@ HttpProbeResult HttpScanner::probe_https_url(const std::string& url) {
     }
 
     std::string raw_headers = winhttp_query_header(request, WINHTTP_QUERY_RAW_HEADERS_CRLF);
-    std::istringstream header_stream(raw_headers);
-    std::string line;
-    while (std::getline(header_stream, line)) {
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        size_t colon = line.find(":");
-        if (colon == std::string::npos) continue;
-        std::string name = lowercase(line.substr(0, colon));
-        std::string value = line.substr(colon + 1);
-        while (!value.empty() && (value.front() == ' ' || value.front() == '\t')) {
-            value.erase(value.begin());
-        }
-        result.headers[name] = value;
-        if (name == "server") result.server_header = value;
-        if (name == "location") result.location = value;
+    if (raw_headers.size() > core::tls::kMaxHttpHeaderBytes) {
+        result.error = "http/headers-too-large";
+        WinHttpCloseHandle(request);
+        WinHttpCloseHandle(connect);
+        WinHttpCloseHandle(session);
+        return result;
     }
+    parse_header_block(raw_headers, result.headers, result.server_header, result.location);
 
     if (fetch_body_ && result.status_code != 0) {
         DWORD bytes_available = 0;
+        size_t total_read = 0;
         while (WinHttpQueryDataAvailable(request, &bytes_available) && bytes_available > 0) {
-            std::vector<char> buffer(bytes_available + 1);
+            if (total_read >= core::tls::kMaxHttpBodyBytes) break;
+            DWORD to_read = static_cast<DWORD>(std::min<size_t>(
+                bytes_available, core::tls::kMaxHttpBodyBytes - total_read));
+            std::vector<char> buffer(to_read + 1);
             DWORD bytes_read = 0;
-            if (!WinHttpReadData(request, buffer.data(), bytes_available, &bytes_read) || bytes_read == 0) {
+            if (!WinHttpReadData(request, buffer.data(), to_read, &bytes_read) || bytes_read == 0) {
                 break;
             }
-            result.body_preview.append(buffer.data(), bytes_read);
-            if (result.body_preview.size() >= 512) {
-                result.body_preview.resize(512);
-                break;
+            total_read += bytes_read;
+            if (result.body_preview.size() < 512) {
+                size_t copy_n = std::min<size_t>(bytes_read, 512 - result.body_preview.size());
+                result.body_preview.append(buffer.data(), copy_n);
             }
+            if (result.body_preview.size() >= 512) break;
         }
     }
 
@@ -448,167 +454,162 @@ HttpProbeResult HttpScanner::probe_https_url(const std::string& url) {
 HttpProbeResult HttpScanner::probe_url(const std::string& url) {
     socket_runtime();
 
-    HttpProbeResult result;
-    result.url = url;
-
-    std::string scheme;
-    int port = 0;
-    std::string path;
-    if (!parse_url(url, scheme, result.host, port, path)) {
-        result.error = "invalid URL";
-        return result;
-    }
-
-    if (scheme == "https") {
-        return probe_https_url(url);
-    }
-
-    std::string current_url = url;
+    std::string current_url = url.find("://") == std::string::npos ? ("http://" + url) : url;
     int redirects = 0;
+    int effective_timeout = timeout_ms_ > 0 ? timeout_ms_ : core::tls::kDefaultNetTimeoutMs;
 
     while (true) {
+        HttpProbeResult result;
+        result.url = current_url;
+        result.redirect_count = redirects;
+
         if (!parse_url(current_url, result.scheme, result.host, result.port, result.path)) {
             result.error = "invalid URL";
             return result;
         }
-
-        addrinfo hints{};
-        hints.ai_family = AF_UNSPEC;
-        hints.ai_socktype = SOCK_STREAM;
-
-        addrinfo* resolved = nullptr;
-        if (getaddrinfo(result.host.c_str(), std::to_string(result.port).c_str(), &hints, &resolved) != 0) {
-            result.error = "failed to resolve host";
+        if (!core::tls::validate_url_target(current_url, false, &result.error)) {
             return result;
         }
 
-        std::string last_error;
-        bool request_sent = false;
-        bool buffer_ready = false;
-        std::string buffer;
-
-        for (addrinfo* addr = resolved; addr != nullptr; addr = addr->ai_next) {
-            socket_t sock = socket(addr->ai_family, addr->ai_socktype, addr->ai_protocol);
-            if (sock == invalid_socket_value) {
-                continue;
-            }
-
-            bool connected = false;
-            if (connect(sock, addr->ai_addr, static_cast<int>(addr->ai_addrlen)) == 0) {
-                connected = true;
-            } else if (wait_for_socket(sock, true, std::chrono::milliseconds(timeout_ms_))) {
-                connected = true;
-            }
-
-            if (!connected) {
-                last_error = socket_error_message("connection failed");
-                close_socket(sock);
-                continue;
-            }
-
-            result.reachable = true;
-            if (result.scheme == "https") {
-                result.tls_port_open = true;
-                close_socket(sock);
-                freeaddrinfo(resolved);
+        if (result.scheme == "https") {
+            result = probe_https_url(current_url);
+            result.redirect_count = redirects;
+        } else {
+            addrinfo* resolved = nullptr;
+            if (!resolve_and_validate_host(result.host, result.port, false, &resolved, result.error)) {
                 return result;
             }
 
-            std::ostringstream request;
-            request << "GET " << result.path << " HTTP/1.1\r\n"
-                    << "Host: " << result.host << "\r\n"
-                    << "User-Agent: WhiteDNS-Enterprise/1.0\r\n"
-                    << "Connection: close\r\n\r\n";
-            std::string request_text = request.str();
-            if (send(sock, request_text.c_str(), static_cast<int>(request_text.size()), 0) < 0) {
-                last_error = socket_error_message("send failed");
-                close_socket(sock);
-                continue;
-            }
+            std::string last_error;
+            bool buffer_ready = false;
+            std::string buffer;
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(effective_timeout);
 
-            request_sent = true;
-            buffer.reserve(4096);
-            char chunk[1024];
-            auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms_);
-            while (std::chrono::steady_clock::now() < deadline) {
-                if (!wait_for_socket(sock, false, std::chrono::milliseconds(100))) {
+            for (addrinfo* addr = resolved; addr != nullptr; addr = addr->ai_next) {
+                if (!core::tls::is_sockaddr_allowed(addr->ai_addr, false)) continue;
+                int rem = core::tls::remaining_timeout_ms(deadline);
+                if (rem <= 0) {
+                    last_error = "connection timed out";
+                    break;
+                }
+                core::tls::SocketFd sock = core::tls::connect_nonblocking_with_timeout(
+                    addr->ai_addr, addr->ai_addrlen, addr->ai_family, addr->ai_socktype, addr->ai_protocol, rem);
+                if (sock == core::tls::kInvalidSocketFd) {
+                    last_error = socket_error_message("connection failed");
                     continue;
                 }
-                int count = recv(sock, chunk, static_cast<int>(sizeof(chunk)), 0);
-                if (count <= 0) break;
-                buffer.append(chunk, static_cast<size_t>(count));
-                if (buffer.find("\r\n\r\n") != std::string::npos) {
+
+                result.reachable = true;
+
+                std::string host_hdr = (core::tls::is_ip_literal(result.host) && result.host.find(':') != std::string::npos)
+                    ? ("[" + result.host + "]") : result.host;
+                std::ostringstream request;
+                request << "GET " << result.path << " HTTP/1.1\r\n"
+                        << "Host: " << host_hdr << "\r\n"
+                        << "User-Agent: WhiteDNS-Enterprise/1.0\r\n"
+                        << "Connection: close\r\n\r\n";
+                std::string request_text = request.str();
+                rem = core::tls::remaining_timeout_ms(deadline);
+                if (!core::tls::write_all_plain(sock, request_text.data(), request_text.size(), rem)) {
+                    last_error = socket_error_message("send failed");
+                    core::tls::close_socket_fd(sock);
+                    continue;
+                }
+
+                buffer.clear();
+                buffer.reserve(4096);
+                char chunk[2048];
+                size_t header_end = std::string::npos;
+                bool oversized = false;
+                while (std::chrono::steady_clock::now() < deadline) {
+                    rem = core::tls::remaining_timeout_ms(deadline);
+                    if (rem <= 0) break;
+                    int count = core::tls::read_some_plain(sock, chunk, sizeof(chunk), rem);
+                    if (count <= 0) break;
+                    if (buffer.size() + static_cast<size_t>(count) >
+                        core::tls::kMaxHttpHeaderBytes + core::tls::kMaxHttpBodyBytes) {
+                        oversized = true;
+                        last_error = "http/response-too-large";
+                        break;
+                    }
+                    buffer.append(chunk, static_cast<size_t>(count));
+                    if (header_end == std::string::npos) {
+                        header_end = buffer.find("\r\n\r\n");
+                        if (header_end == std::string::npos && buffer.size() > core::tls::kMaxHttpHeaderBytes) {
+                            oversized = true;
+                            last_error = "http/headers-too-large";
+                            break;
+                        }
+                        if (header_end != std::string::npos && !fetch_body_) {
+                            buffer_ready = true;
+                            break;
+                        }
+                    } else if (buffer.size() >= header_end + 4 + 512) {
+                        buffer_ready = true;
+                        break;
+                    }
+                }
+
+                core::tls::close_socket_fd(sock);
+                if (oversized) {
+                    freeaddrinfo(resolved);
+                    result.error = last_error;
+                    return result;
+                }
+                if (!buffer.empty()) {
                     buffer_ready = true;
                     break;
                 }
+                last_error = "no HTTP response";
             }
 
-            close_socket(sock);
-            if (!buffer.empty()) {
-                buffer_ready = true;
-                break;
+            freeaddrinfo(resolved);
+
+            if (!buffer_ready) {
+                result.error = last_error.empty() ? "connection failed" : last_error;
+                return result;
             }
-            last_error = "no HTTP response";
-        }
 
-        freeaddrinfo(resolved);
+            size_t status_end = buffer.find('\n');
+            if (status_end == std::string::npos) {
+                result.error = "invalid HTTP status line";
+                return result;
+            }
 
-        if (!buffer_ready) {
-            result.error = last_error.empty() ? "connection failed" : last_error;
-            return result;
-        }
+            std::string status_line = buffer.substr(0, status_end);
+            size_t sp = status_line.find(' ');
+            if (sp != std::string::npos) {
+                result.status_code = core::tls::parse_cstr_int_clamped(status_line.c_str() + sp + 1, 0, 999, 0);
+            }
 
-        size_t status_end = buffer.find('\n');
-        if (status_end == std::string::npos) {
-            result.error = "invalid HTTP status line";
-            return result;
-        }
+            size_t first_crlf = buffer.find("\r\n");
+            size_t header_end = buffer.find("\r\n\r\n");
+            if (first_crlf != std::string::npos && header_end != std::string::npos && header_end > first_crlf + 2) {
+                parse_header_block(buffer.substr(first_crlf + 2, header_end - first_crlf - 2),
+                                   result.headers, result.server_header, result.location);
+            }
 
-        std::string status_line = buffer.substr(0, status_end);
-        std::istringstream status_stream(status_line);
-        std::string http_version;
-        status_stream >> http_version >> result.status_code;
-
-        size_t header_start = buffer.find("\r\n") + 2;
-        size_t header_end = buffer.find("\r\n\r\n");
-        if (header_end != std::string::npos) {
-            std::istringstream header_stream(buffer.substr(header_start, header_end - header_start));
-            std::string line;
-            while (std::getline(header_stream, line)) {
-                if (!line.empty() && line.back() == '\r') line.pop_back();
-                size_t colon = line.find(':');
-                if (colon != std::string::npos) {
-                    std::string name = lowercase(line.substr(0, colon));
-                    std::string value = line.substr(colon + 1);
-                    while (!value.empty() && (value.front() == ' ' || value.front() == '\t')) {
-                        value.erase(value.begin());
-                    }
-                    result.headers[name] = value;
-                    if (name == "server") result.server_header = value;
-                    if (name == "location") result.location = value;
+            if (fetch_body_ && header_end != std::string::npos) {
+                size_t body_start = header_end + 4;
+                if (body_start < buffer.size()) {
+                    result.body_preview = buffer.substr(body_start, 512);
                 }
             }
         }
 
-        if (fetch_body_) {
-            size_t body_start = header_end == std::string::npos ? buffer.size() : header_end + 4;
-            if (body_start < buffer.size()) {
-                result.body_preview = buffer.substr(body_start, 512);
+        if (follow_redirects_ &&
+            (result.status_code == 301 || result.status_code == 302 ||
+             result.status_code == 303 || result.status_code == 307 ||
+             result.status_code == 308) &&
+            !result.location.empty() && redirects < 5) {
+            std::string next_url = build_redirect_url(result.scheme, result.host, result.port, result.location);
+            std::string ssrf_err;
+            if (!core::tls::validate_url_target(next_url, false, &ssrf_err)) {
+                result.error = ssrf_err;
+                return result;
             }
-        }
-
-        if (follow_redirects_ && (result.status_code == 301 || result.status_code == 302 ||
-                                  result.status_code == 303 || result.status_code == 307 ||
-                                  result.status_code == 308) && !result.location.empty() &&
-            redirects < 5) {
             redirects += 1;
-            result.redirect_count = redirects;
-            current_url = build_redirect_url(result.scheme, result.host, result.port, result.location);
-            result.url = current_url;
-            result.location.clear();
-            result.headers.clear();
-            result.body_preview.clear();
-            result.status_code = 0;
+            current_url = next_url;
             continue;
         }
 
@@ -644,36 +645,54 @@ void HttpScanner::run() {
         return;
     }
 
-    std::vector<std::thread> threads;
-    for (const auto& url : urls_) {
-        threads.emplace_back([this, url]() {
-            HttpProbeResult probe = probe_url(url);
-            std::lock_guard<std::mutex> lock(results_mutex_);
-            probe_results_.push_back(std::move(probe));
-        });
-    }
+    constexpr size_t kMaxConcurrentWorkers = 8;
 
-    for (auto& thread : threads) {
-        if (thread.joinable()) {
-            thread.join();
+    {
+        std::atomic<size_t> next_idx{0};
+        const size_t n_workers = std::min(kMaxConcurrentWorkers, urls_.size());
+        std::vector<std::thread> threads;
+        threads.reserve(n_workers);
+        for (size_t w = 0; w < n_workers; ++w) {
+            threads.emplace_back([this, &next_idx]() {
+                for (;;) {
+                    size_t idx = next_idx.fetch_add(1);
+                    if (idx >= urls_.size()) break;
+                    HttpProbeResult probe = probe_url(urls_[idx]);
+                    std::lock_guard<std::mutex> lock(results_mutex_);
+                    probe_results_.push_back(std::move(probe));
+                }
+            });
+        }
+        for (auto& thread : threads) {
+            if (thread.joinable()) thread.join();
         }
     }
 
     if (!asset_paths_.empty()) {
-        std::vector<std::thread> asset_threads;
+        std::vector<std::pair<std::string, std::string>> jobs;
+        jobs.reserve(urls_.size() * asset_paths_.size());
         for (const auto& url : urls_) {
             for (const auto& path : asset_paths_) {
-                asset_threads.emplace_back([this, url, path]() {
-                    WebAssetResult result = probe_asset(url, path);
-                    std::lock_guard<std::mutex> lock(results_mutex_);
-                    asset_results_.push_back(std::move(result));
-                });
+                jobs.emplace_back(url, path);
             }
         }
+        std::atomic<size_t> next_idx{0};
+        const size_t n_workers = std::min(kMaxConcurrentWorkers, jobs.size());
+        std::vector<std::thread> asset_threads;
+        asset_threads.reserve(n_workers);
+        for (size_t w = 0; w < n_workers; ++w) {
+            asset_threads.emplace_back([this, &jobs, &next_idx]() {
+                for (;;) {
+                    size_t idx = next_idx.fetch_add(1);
+                    if (idx >= jobs.size()) break;
+                    WebAssetResult result = probe_asset(jobs[idx].first, jobs[idx].second);
+                    std::lock_guard<std::mutex> lock(results_mutex_);
+                    asset_results_.push_back(std::move(result));
+                }
+            });
+        }
         for (auto& thread : asset_threads) {
-            if (thread.joinable()) {
-                thread.join();
-            }
+            if (thread.joinable()) thread.join();
         }
     }
 }

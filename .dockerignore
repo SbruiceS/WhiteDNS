@@ -1,0 +1,38 @@
+# Version control & CI metadata
+.git/
+.github/
+.gitignore
+.gitattributes
+
+# Local build outputs & Rust target artifacts
+build/
+cmake-build-*/
+gui-rs/target/
+
+# Lab runtime artifacts, generated DNSSEC keys, and packet captures
+labs/artifacts/
+labs/dns/generated/
+labs/dns/captures/
+workpapers/
+
+# Secrets, environment overrides, and private key material
+.env
+.env.*
+*.pem
+*.key
+*.private
+*.pfx
+*.p12
+
+# Captures, logs, temp files, and Python caches
+*.pcap
+*.pcapng
+*.pcap*
+*.log
+*.tmp
+**/__pycache__/
+*.pyc
+*.pyo
+
+# Research corpus & docs not needed in build image
+docs/research/

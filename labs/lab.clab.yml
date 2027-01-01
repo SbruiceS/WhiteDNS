@@ -50,7 +50,7 @@ topology:
     # Conflicting / rogue DNS responder (CoreDNS) for poison-gate tests
     rogue-dns:
       kind: linux
-      image: coredns/coredns:latest
+      image: coredns/coredns:1.15.0  # pin @sha256:<digest> via Dependabot/CI
       mgmt-ipv4: 172.31.250.40
       cmd: -conf /etc/coredns/Corefile
       binds:

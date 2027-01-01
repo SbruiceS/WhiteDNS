@@ -44,11 +44,15 @@
 #include "whitedns/core/CryptoHardening.h"
 #include "whitedns/core/LiveRuntime.h"
 #include "whitedns/core/PassiveIngest.h"
+#include "whitedns/core/PathSafe.h"
 #include "whitedns/core/ThreatIntelSync.h"
 #include "whitedns/core/AdvancedGraphTda.h"
 #include "whitedns/core/LabBridge.h"
 
 #include <algorithm>
+#include <atomic>
+#include <climits>
+#include <csignal>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -65,12 +69,33 @@
 #include <windows.h>
 #include <io.h>
 #else
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
 using namespace whitedns;
 
 namespace {
+
+std::atomic<bool> g_stop_requested{false};
+
+void handle_signal(int /*sig*/) {
+    g_stop_requested.store(true, std::memory_order_relaxed);
+}
+
+void install_signal_handlers() {
+#ifdef _WIN32
+    std::signal(SIGINT, handle_signal);
+    std::signal(SIGTERM, handle_signal);
+#else
+    struct sigaction sa{};
+    sa.sa_handler = handle_signal;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = 0;
+    ::sigaction(SIGINT, &sa, nullptr);
+    ::sigaction(SIGTERM, &sa, nullptr);
+#endif
+}
 
 enum class Command {
     Dns,
@@ -631,6 +656,15 @@ bool parse_options(int argc, char* argv[], Options& opt) {
         } else if (arg == "-o") {
             opt.check_open_resolver = true;
         } else if (arg == "-r") {
+            if (opt.command == Command::Enum) {
+                opt.scan_subdomains = true;
+                opt.recursive_subdomains = true;
+            } else {
+                opt.dnssec_readiness = true;
+                add_query_type(opt, DNS_TYPE_DNSKEY);
+                add_query_type(opt, DNS_TYPE_RRSIG);
+            }
+        } else if (arg == "--dnssec-readiness") {
             opt.dnssec_readiness = true;
             add_query_type(opt, DNS_TYPE_DNSKEY);
             add_query_type(opt, DNS_TYPE_RRSIG);
@@ -674,7 +708,7 @@ bool parse_options(int argc, char* argv[], Options& opt) {
             add_query_type(opt, DNS_TYPE_CAA);
         } else if (arg == "--subdomains" || arg == "-e") {
             opt.scan_subdomains = true;
-        } else if (arg == "--recursive" || arg == "-r") {
+        } else if (arg == "--recursive") {
             opt.scan_subdomains = true;
             opt.recursive_subdomains = true;
         } else if (arg == "--depth") {
@@ -682,9 +716,12 @@ bool parse_options(int argc, char* argv[], Options& opt) {
                 std::cerr << "Require argument after --depth\n";
                 return false;
             }
-            opt.enum_depth = std::stoi(argv[++i]);
-            if (opt.enum_depth < 1) opt.enum_depth = 1;
-            if (opt.enum_depth > 5) opt.enum_depth = 5;
+            int parsed = 0;
+            if (!core::parse_int_checked(argv[++i], INT_MIN, INT_MAX, parsed)) {
+                std::cerr << "Invalid integer for --depth\n";
+                return false;
+            }
+            opt.enum_depth = std::clamp(parsed, 1, 5);
             opt.scan_subdomains = true;
             opt.recursive_subdomains = true;
         } else if (arg == "--dsl") {
@@ -724,17 +761,23 @@ bool parse_options(int argc, char* argv[], Options& opt) {
                 std::cerr << "Require argument after --threads\n";
                 return false;
             }
-            opt.threads = std::stoi(argv[++i]);
-            if (opt.threads < 1) opt.threads = 1;
-            if (opt.threads > 64) opt.threads = 64;
+            int parsed = 0;
+            if (!core::parse_int_checked(argv[++i], INT_MIN, INT_MAX, parsed)) {
+                std::cerr << "Invalid integer for --threads\n";
+                return false;
+            }
+            opt.threads = std::clamp(parsed, 1, 64);
         } else if (arg == "--timeout") {
             if (i + 1 >= argc) {
                 std::cerr << "Require argument after --timeout\n";
                 return false;
             }
-            opt.timeout_ms = std::stoi(argv[++i]);
-            if (opt.timeout_ms < 100) opt.timeout_ms = 100;
-            if (opt.timeout_ms > 30000) opt.timeout_ms = 30000;
+            int parsed = 0;
+            if (!core::parse_int_checked(argv[++i], INT_MIN, INT_MAX, parsed)) {
+                std::cerr << "Invalid integer for --timeout\n";
+                return false;
+            }
+            opt.timeout_ms = std::clamp(parsed, 100, 120000);
         } else if (arg == "--config") {
             if (i + 1 >= argc) {
                 std::cerr << "Require argument after --config\n";
@@ -791,14 +834,12 @@ bool parse_options(int argc, char* argv[], Options& opt) {
                 opt.port_scan_targets = split(value, ',');
             } else if (arg == "-R") {
                 for (const auto& port_text : split(value, ',')) {
-                    try {
-                        int port = std::stoi(port_text);
-                        if (port <= 0 || port > 65535) throw std::out_of_range("port");
-                        opt.port_scan_ports.push_back(port);
-                    } catch (...) {
+                    int port = 0;
+                    if (!core::parse_int_checked(port_text, 1, 65535, port)) {
                         std::cerr << "Invalid port number: " << port_text << "\n";
                         return false;
                     }
+                    opt.port_scan_ports.push_back(port);
                 }
             } else if (arg == "-U") {
                 opt.urls = split(value, ',');
@@ -825,11 +866,72 @@ bool parse_options(int argc, char* argv[], Options& opt) {
     return true;
 }
 
+bool is_safe_user_config(const std::string& path) {
+#ifndef _WIN32
+    struct stat st{};
+    if (::stat(path.c_str(), &st) != 0) return false;
+    if (!S_ISREG(st.st_mode)) return false;
+    if (st.st_uid != ::getuid()) return false;
+    if ((st.st_mode & 0022) != 0) return false;
+    return true;
+#else
+    std::ifstream probe(path);
+    return probe.good();
+#endif
+}
+
+bool requires_rfc1035_domain(const Options& opt) {
+    if (opt.domain.empty()) return false;
+    switch (opt.command) {
+        case Command::Doctor:
+        case Command::WireCheck:
+        case Command::PqcDnssec:
+        case Command::TdaDemo:
+        case Command::FabricCheck:
+        case Command::Packages:
+        case Command::Bulk:
+        case Command::Threats:
+        case Command::Explain:
+        case Command::RouteCheck:
+        case Command::Homograph:
+        case Command::TunnelScan:
+        case Command::PassiveIngestCmd:
+        case Command::IntelLoad:
+        case Command::PolicyCheck:
+        case Command::TwinCheck:
+        case Command::Pcap:
+        case Command::Unknown:
+            return false;
+        case Command::Web:
+            if (opt.domain.rfind("http://", 0) == 0 || opt.domain.rfind("https://", 0) == 0) {
+                return false;
+            }
+            return true;
+        case Command::Ptr:
+            if (opt.domain.find(':') != std::string::npos) return false; // IPv6 PTR input
+            return true;
+        case Command::Feeds:
+            return opt.domains_file.empty();
+        default:
+            return true;
+    }
+}
+
 void load_config(Options& opt) {
     std::string path = opt.config_path;
     if (path.empty()) {
-        if (std::ifstream("whitedns.yaml").good()) path = "whitedns.yaml";
-        else return;
+        if (std::ifstream("whitedns.yaml").good()) {
+            std::cerr << "note: ignoring untrusted ./whitedns.yaml (pass --config ./whitedns.yaml to load it explicitly)\n";
+        }
+        const char* h = std::getenv("HOME");
+        if (!h || !*h) h = std::getenv("USERPROFILE");
+        if (h && *h) {
+            std::string user_cfg = std::string(h) + "/.whitedns/config.yaml";
+            if (is_safe_user_config(user_cfg)) {
+                path = user_cfg;
+            }
+        }
+        if (path.empty()) return;
     }
     std::ifstream in(path);
     if (!in) {
@@ -838,6 +940,7 @@ void load_config(Options& opt) {
     }
     std::string line;
     while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
         auto hash = line.find('#');
         if (hash != std::string::npos) line = line.substr(0, hash);
         auto colon = line.find(':');
@@ -847,7 +950,11 @@ void load_config(Options& opt) {
         auto a = val.find_first_not_of(" \t");
         if (a == std::string::npos) continue;
         val = val.substr(a);
-        if (!val.empty() && val.front() == '"' && val.back() == '"') val = val.substr(1, val.size() - 2);
+        auto b = val.find_last_not_of(" \t\r\n");
+        if (b != std::string::npos) val.resize(b + 1);
+        if (val.size() >= 2 && val.front() == '"' && val.back() == '"') {
+            val = val.substr(1, val.size() - 2);
+        }
         if (key == "resolvers" && opt.dns_servers_multi.empty() && opt.dns_server.empty())
             opt.dns_servers_multi = split(val, ',');
         else if (key == "types" && opt.query_types.size() == 5) {
@@ -860,11 +967,21 @@ void load_config(Options& opt) {
             opt.urlhaus_file = val;
         else if (key == "fail_on" && opt.fail_on == "exposed")
             opt.fail_on = lowercase(val);
-        else if (key == "threads" && opt.threads == 0)
-            opt.threads = std::stoi(val);
-        else if (key == "timeout" && opt.timeout_ms == 0)
-            opt.timeout_ms = std::stoi(val);
-        else if (key == "vantage" && opt.vantage.empty()) {
+        else if (key == "threads" && opt.threads == 0) {
+            int parsed = 0;
+            if (core::parse_int_checked(val, INT_MIN, INT_MAX, parsed)) {
+                opt.threads = std::clamp(parsed, 1, 64);
+            } else {
+                std::cerr << "config/invalid threads value: " << val << "\n";
+            }
+        } else if (key == "timeout" && opt.timeout_ms == 0) {
+            int parsed = 0;
+            if (core::parse_int_checked(val, INT_MIN, INT_MAX, parsed)) {
+                opt.timeout_ms = std::clamp(parsed, 100, 120000);
+            } else {
+                std::cerr << "config/invalid timeout value: " << val << "\n";
+            }
+        } else if (key == "vantage" && opt.vantage.empty()) {
             opt.vantage = val;
             opt.dns_server = val;
         } else if (key == "sinkhole_ips" && opt.sinkhole_ips_csv.empty()) {
@@ -873,7 +990,7 @@ void load_config(Options& opt) {
             opt.allowlist_path = val;
         }
     }
-    if (!opt.config_path.empty()) std::cout << "config " << path << "\n";
+    if (!opt.config_path.empty()) std::cerr << "config " << path << "\n";
 }
 
 int severity_rank(const std::string& status) {
@@ -891,38 +1008,63 @@ int fail_rank(const std::string& gate) {
 }
 
 void write_sarif(const std::string& path, const Json::Value& report) {
-    std::ofstream out(path);
-    if (!out) { std::cerr << "Cannot write " << path << "\n"; return; }
-    out << "{\n  \"version\": \"2.1.0\",\n  \"$schema\": \"https://json.schemastore.org/sarif-2.1.0.json\",\n";
-    out << "  \"runs\": [{\n    \"tool\": {\"driver\": {\"name\": \"WhiteDNS\", \"version\": \"2.0.0\"}},\n    \"results\": [\n";
+    Json::Value sarif(Json::objectValue);
+    sarif["version"] = "2.1.0";
+    sarif["$schema"] = "https://json.schemastore.org/sarif-2.1.0.json";
+
+    Json::Value driver(Json::objectValue);
+    driver["name"] = "WhiteDNS";
+    driver["version"] = "2.0.0";
+
+    Json::Value tool(Json::objectValue);
+    tool["driver"] = driver;
+
+    Json::Value results(Json::arrayValue);
     const auto& checks = report["checks"];
-    bool first = true;
     for (unsigned i = 0; i < checks.size(); ++i) {
         std::string status = checks[i]["status"].asString();
         if (status == "pass" || status == "ok") continue;
         std::string level = (status == "fail" || status == "error") ? "error" : "warning";
-        if (!first) out << ",\n";
-        first = false;
-        out << "      {\"ruleId\": \"" << checks[i]["name"].asString()
-            << "\", \"level\": \"" << level
-            << "\", \"message\": {\"text\": \"" << checks[i]["message"].asString() << "\"}}";
+        Json::Value res(Json::objectValue);
+        res["ruleId"] = checks[i]["name"].asString();
+        res["level"] = level;
+        Json::Value msg(Json::objectValue);
+        msg["text"] = checks[i]["message"].asString();
+        res["message"] = msg;
+        results.append(res);
     }
-    out << "\n    ]\n  }]\n}\n";
+
+    Json::Value run(Json::objectValue);
+    run["tool"] = tool;
+    run["results"] = results;
+
+    Json::Value runs(Json::arrayValue);
+    runs.append(run);
+    sarif["runs"] = runs;
+
+    if (!core::atomic_write_private(path, sarif.toStyledString())) {
+        std::cerr << "Cannot write " << path << "\n";
+    }
 }
 
 void write_html(const std::string& path, const Json::Value& report) {
-    std::ofstream out(path);
-    if (!out) { std::cerr << "Cannot write " << path << "\n"; return; }
-    out << "<!doctype html><meta charset=utf-8><title>WhiteDNS " << report["domain"].asString()
+    std::ostringstream out;
+    const std::string esc_domain = core::escape_html(report["domain"].asString());
+    out << "<!doctype html><meta charset=utf-8><title>WhiteDNS " << esc_domain
         << "</title><style>body{font-family:sans-serif} .fail{color:#b00} .warning{color:#a60}</style>\n";
-    out << "<h1>WhiteDNS " << report["domain"].asString() << "</h1>\n<ul>\n";
+    out << "<h1>WhiteDNS " << esc_domain << "</h1>\n<ul>\n";
     const auto& checks = report["checks"];
     for (unsigned i = 0; i < checks.size(); ++i) {
-        std::string status = checks[i]["status"].asString();
-        out << "<li class=" << status << "><b>" << checks[i]["name"].asString()
-            << "</b> " << status << " — " << checks[i]["message"].asString() << "</li>\n";
+        std::string status = core::escape_html(checks[i]["status"].asString());
+        std::string name = core::escape_html(checks[i]["name"].asString());
+        std::string message = core::escape_html(checks[i]["message"].asString());
+        out << "<li class=\"" << status << "\"><b>" << name
+            << "</b> " << status << " — " << message << "</li>\n";
     }
     out << "</ul>\n";
+    if (!core::atomic_write_private(path, out.str())) {
+        std::cerr << "Cannot write " << path << "\n";
+    }
 }
 
 void print_diff(const std::string& path, const Json::Value& current) {
@@ -1183,7 +1325,9 @@ void print_human_report(const Options& opt,
 } // namespace
 
 int main(int argc, char* argv[]) {
+    install_signal_handlers();
     enable_windows_vt();
+    try {
 
     if (argc < 2) {
         print_architecture();
@@ -1192,6 +1336,11 @@ int main(int argc, char* argv[]) {
 
     Options opt;
     if (!parse_options(argc, argv, opt)) return 1;
+
+    if (requires_rfc1035_domain(opt) && !core::is_valid_rfc1035_domain(opt.domain)) {
+        std::cerr << "Invalid domain name (RFC 1035): " << opt.domain << "\n";
+        return 1;
+    }
 
     if (opt.color_mode == "never" || std::getenv("NO_COLOR") != nullptr || (!stdout_is_tty() && opt.color_mode != "always")) {
         RESET = "";
@@ -1568,7 +1717,10 @@ int main(int argc, char* argv[]) {
         if (opt.command == Command::RouteCheck) {
             uint32_t origin = 0;
             if (!opt.arg2.empty()) {
-                try { origin = static_cast<uint32_t>(std::stoul(opt.arg2)); } catch (...) {}
+                if (!core::parse_uint32_checked(opt.arg2, origin)) {
+                    std::cerr << "Invalid origin ASN: " << opt.arg2 << "\n";
+                    return 1;
+                }
             }
             std::cout << core::run_route_check(opt.domain, origin, opt.format == "json");
             return 0;
@@ -1679,14 +1831,20 @@ int main(int argc, char* argv[]) {
                 core::print_feeds2(names[0], opt.urlhaus_file);
                 return 0;
             }
-            std::cout << "{\n  \"feed\": \"" << opt.urlhaus_file << "\",\n  \"results\": [\n";
+            Json::Value feed_out(Json::objectValue);
+            feed_out["feed"] = opt.urlhaus_file;
+            Json::Value results_arr(Json::arrayValue);
             for (size_t n = 0; n < names.size(); ++n) {
                 int kind = core::feed_match(names[n], opt.urlhaus_file);
                 const char* match = kind == 1 ? "exact" : kind == 2 ? "parent" : kind == 3 ? "child" : kind < 0 ? "read-fail" : "no";
-                std::cout << "    {\"name\":\"" << names[n] << "\",\"hit\":" << (kind > 0 ? "true" : "false")
-                          << ",\"match\":\"" << match << "\"}" << (n + 1 == names.size() ? "\n" : ",\n");
+                Json::Value item(Json::objectValue);
+                item["name"] = names[n];
+                item["hit"] = (kind > 0);
+                item["match"] = match;
+                results_arr.append(item);
             }
-            std::cout << "  ]\n}\n";
+            feed_out["results"] = results_arr;
+            std::cout << feed_out.toStyledString();
             return 0;
         }
         if (opt.command == Command::Scale) {
@@ -1775,7 +1933,8 @@ int main(int argc, char* argv[]) {
                 return 0;
             }
             if (opt.arg2 == "status" || opt.arg2 == "history") {
-                std::string path = std::string(std::getenv("HOME") ? std::getenv("HOME") : ".") + "/.whitedns/history/" + opt.domain + ".fields";
+                const std::string home_dir = std::getenv("HOME") ? std::getenv("HOME") : ".";
+                const std::string path = home_dir + "/.whitedns/history/" + core::safe_filename(opt.domain) + ".fields";
                 std::ifstream in(path);
                 if (!in) { std::cout << "monitor " << opt.arg2 << " no history for " << opt.domain << "\n"; return 0; }
                 std::cout << "monitor " << opt.arg2 << " " << path << "\n";
@@ -2137,12 +2296,11 @@ int main(int argc, char* argv[]) {
             }
         }
         if (!opt.workpaper_path.empty()) {
-            std::ofstream out(opt.workpaper_path);
-            if (!out) {
+            const std::string wp_json = build_grc_workpaper_v2(audit).toStyledString();
+            if (!core::atomic_write_private(opt.workpaper_path, wp_json)) {
                 std::cerr << "Cannot write workpaper: " << opt.workpaper_path << "\n";
                 return 1;
             }
-            out << framework_workpaper_to_json(audit).toStyledString();
         }
         if (opt.format == "prometheus") {
             int pass = 0, warn = 0, fail = 0;
@@ -2152,17 +2310,21 @@ int main(int argc, char* argv[]) {
                 else if (f.status == "fail") fail++;
             }
             int posture_n = audit.posture == "ok" ? 0 : audit.posture == "warning" ? 1 : audit.posture == "degraded" ? 2 : 3;
+            const std::string prom_domain = core::escape_prometheus_label(opt.domain);
+            std::cout << "# HELP whitedns_schema_version WhiteDNS metrics schema version\n";
+            std::cout << "# TYPE whitedns_schema_version gauge\n";
+            std::cout << "whitedns_schema_version{version=\"1.0\"} 1\n";
             std::cout << "# HELP whitedns_fault_score Fault score 0-100\n";
             std::cout << "# TYPE whitedns_fault_score gauge\n";
-            std::cout << "whitedns_fault_score{domain=\"" << opt.domain << "\"} " << audit.fault_score << "\n";
+            std::cout << "whitedns_fault_score{domain=\"" << prom_domain << "\"} " << audit.fault_score << "\n";
             std::cout << "# HELP whitedns_posture 0 ok 1 warning 2 degraded 3 exposed\n";
             std::cout << "# TYPE whitedns_posture gauge\n";
-            std::cout << "whitedns_posture{domain=\"" << opt.domain << "\"} " << posture_n << "\n";
+            std::cout << "whitedns_posture{domain=\"" << prom_domain << "\"} " << posture_n << "\n";
             std::cout << "# HELP whitedns_findings Finding counts by status\n";
             std::cout << "# TYPE whitedns_findings gauge\n";
-            std::cout << "whitedns_findings{domain=\"" << opt.domain << "\",status=\"pass\"} " << pass << "\n";
-            std::cout << "whitedns_findings{domain=\"" << opt.domain << "\",status=\"warning\"} " << warn << "\n";
-            std::cout << "whitedns_findings{domain=\"" << opt.domain << "\",status=\"fail\"} " << fail << "\n";
+            std::cout << "whitedns_findings{domain=\"" << prom_domain << "\",status=\"pass\"} " << pass << "\n";
+            std::cout << "whitedns_findings{domain=\"" << prom_domain << "\",status=\"warning\"} " << warn << "\n";
+            std::cout << "whitedns_findings{domain=\"" << prom_domain << "\",status=\"fail\"} " << fail << "\n";
         } else if (opt.format == "zeek-json" || opt.format == "sigma-json") {
             std::string res = servers_to_use(opt).empty() ? "8.8.8.8" : servers_to_use(opt).front();
             for (const auto& f : audit.findings) {
@@ -2364,5 +2526,12 @@ int main(int argc, char* argv[]) {
         print_human_report(opt, responses, checks, subdomain_results, probe_results, asset_results, scan_results, firewall_json);
     }
 
-    return 0;
+    return g_stop_requested.load(std::memory_order_relaxed) ? 130 : 0;
+    } catch (const std::exception& e) {
+        std::cerr << "error: " << core::redact_secrets_strict(e.what()) << "\n";
+        return 1;
+    } catch (...) {
+        std::cerr << "error: unexpected internal error\n";
+        return 1;
+    }
 }

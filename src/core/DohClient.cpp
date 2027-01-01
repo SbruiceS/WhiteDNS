@@ -1,10 +1,9 @@
 #include "whitedns/core/DohClient.h"
+#include "whitedns/core/TlsVerify.h"
 
-#include <fstream>
-#include <iostream>
-#include <cstdio>
 #include <cctype>
 #include <cstdlib>
+#include <iostream>
 #include <sstream>
 #include <vector>
 
@@ -25,16 +24,7 @@ namespace core {
 namespace {
 
 std::string url_encode(const std::string& s) {
-    std::ostringstream out;
-    for (unsigned char c : s) {
-        if (std::isalnum(c) || c == '.' || c == '-' || c == '_') out << c;
-        else {
-            out << '%';
-            out << "0123456789ABCDEF"[c >> 4];
-            out << "0123456789ABCDEF"[c & 15];
-        }
-    }
-    return out.str();
+    return tls::url_encode_component(s);
 }
 
 int hex_nibble(char c) {
@@ -94,24 +84,32 @@ DnsRecord record_from_doh(int type, int ttl, const std::string& data) {
     DnsRecord rec;
     rec.type = static_cast<uint16_t>(type);
     rec.type_name = dns_type_to_string(rec.type);
-    rec.ttl = static_cast<uint32_t>(ttl);
+    rec.ttl = ttl < 0 ? 0u : static_cast<uint32_t>(ttl);
     rec.value = data;
     auto parts = split_ws(data);
-    try {
-        if (type == DNS_TYPE_DS && parts.size() >= 4) {
-            uint16_t tag = static_cast<uint16_t>(std::stoi(parts[0]));
-            uint8_t alg = static_cast<uint8_t>(std::stoi(parts[1]));
-            uint8_t dt = static_cast<uint8_t>(std::stoi(parts[2]));
+    if (type == DNS_TYPE_DS && parts.size() >= 4) {
+        int tag_i = tls::parse_int_clamped(parts[0], 0, 65535, -1);
+        int alg_i = tls::parse_int_clamped(parts[1], 0, 255, -1);
+        int dt_i = tls::parse_int_clamped(parts[2], 0, 255, -1);
+        if (tag_i >= 0 && alg_i >= 0 && dt_i >= 0) {
+            uint16_t tag = static_cast<uint16_t>(tag_i);
+            uint8_t alg = static_cast<uint8_t>(alg_i);
+            uint8_t dt = static_cast<uint8_t>(dt_i);
             auto digest = parse_hex(parts[3]);
             rec.rdata.push_back(static_cast<uint8_t>(tag >> 8));
             rec.rdata.push_back(static_cast<uint8_t>(tag & 0xff));
             rec.rdata.push_back(alg);
             rec.rdata.push_back(dt);
             rec.rdata.insert(rec.rdata.end(), digest.begin(), digest.end());
-        } else if (type == DNS_TYPE_DNSKEY && parts.size() >= 4) {
-            uint16_t flags = static_cast<uint16_t>(std::stoi(parts[0]));
-            uint8_t proto = static_cast<uint8_t>(std::stoi(parts[1]));
-            uint8_t alg = static_cast<uint8_t>(std::stoi(parts[2]));
+        }
+    } else if (type == DNS_TYPE_DNSKEY && parts.size() >= 4) {
+        int flags_i = tls::parse_int_clamped(parts[0], 0, 65535, -1);
+        int proto_i = tls::parse_int_clamped(parts[1], 0, 255, -1);
+        int alg_i = tls::parse_int_clamped(parts[2], 0, 255, -1);
+        if (flags_i >= 0 && proto_i >= 0 && alg_i >= 0) {
+            uint16_t flags = static_cast<uint16_t>(flags_i);
+            uint8_t proto = static_cast<uint8_t>(proto_i);
+            uint8_t alg = static_cast<uint8_t>(alg_i);
             auto key = b64_decode(parts[3]);
             rec.rdata.push_back(static_cast<uint8_t>(flags >> 8));
             rec.rdata.push_back(static_cast<uint8_t>(flags & 0xff));
@@ -119,42 +117,51 @@ DnsRecord record_from_doh(int type, int ttl, const std::string& data) {
             rec.rdata.push_back(alg);
             rec.rdata.insert(rec.rdata.end(), key.begin(), key.end());
         }
-    } catch (...) {
     }
     return rec;
 }
 
 #ifdef WHITEDNS_HAVE_OPENSSL
 #ifndef _WIN32
-std::string https_get(const std::string& host, const std::string& path) {
+std::string https_get(const std::string& host, const std::string& path, bool allow_private = false) {
+    if (tls::has_ctl_or_crlf(host) || tls::has_ctl_or_crlf(path)) return {};
+    if (!tls::validate_url_target("https://" + host + path, allow_private)) return {};
+
     addrinfo hints{};
     hints.ai_socktype = SOCK_STREAM;
     hints.ai_family = AF_UNSPEC;
     addrinfo* res = nullptr;
     if (getaddrinfo(host.c_str(), "443", &hints, &res) != 0) return {};
-    int sock = -1;
+    tls::SocketFd sock = tls::kInvalidSocketFd;
     for (addrinfo* ai = res; ai; ai = ai->ai_next) {
-        sock = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
-        if (sock < 0) continue;
-        if (connect(sock, ai->ai_addr, static_cast<int>(ai->ai_addrlen)) == 0) break;
-        close(sock);
-        sock = -1;
+        if (!tls::is_sockaddr_allowed(ai->ai_addr, allow_private)) continue;
+        sock = tls::connect_nonblocking_with_timeout(
+            ai->ai_addr, ai->ai_addrlen, ai->ai_family, ai->ai_socktype, ai->ai_protocol,
+            tls::kDefaultNetTimeoutMs);
+        if (sock != tls::kInvalidSocketFd) break;
     }
     freeaddrinfo(res);
-    if (sock < 0) return {};
+    if (sock == tls::kInvalidSocketFd) return {};
 
     SSL_CTX* ctx = SSL_CTX_new(TLS_client_method());
-    if (!ctx) {
-        close(sock);
+    if (!ctx || !tls::configure_strict_tls_ctx(ctx)) {
+        if (ctx) SSL_CTX_free(ctx);
+        tls::close_socket_fd(sock);
         return {};
     }
     SSL* ssl = SSL_new(ctx);
-    SSL_set_tlsext_host_name(ssl, host.c_str());
-    SSL_set_fd(ssl, sock);
-    if (SSL_connect(ssl) != 1) {
+    if (!ssl || !tls::configure_tls_host_verify(ssl, host, true) ||
+        SSL_set_fd(ssl, static_cast<int>(sock)) != 1) {
+        if (ssl) SSL_free(ssl);
+        SSL_CTX_free(ctx);
+        tls::close_socket_fd(sock);
+        return {};
+    }
+    if (!tls::ssl_connect_with_timeout(ssl, sock, tls::kDefaultNetTimeoutMs) ||
+        !tls::verify_tls_post_handshake(ssl)) {
         SSL_free(ssl);
         SSL_CTX_free(ctx);
-        close(sock);
+        tls::close_socket_fd(sock);
         return {};
     }
     std::ostringstream req;
@@ -164,27 +171,33 @@ std::string https_get(const std::string& host, const std::string& path) {
         << "User-Agent: WhiteDNS/2.0\r\n"
         << "Connection: close\r\n\r\n";
     std::string r = req.str();
-    SSL_write(ssl, r.data(), static_cast<int>(r.size()));
-    std::string buf;
-    char chunk[2048];
-    for (int i = 0; i < 64; ++i) {
-        int n = SSL_read(ssl, chunk, sizeof(chunk));
-        if (n <= 0) break;
-        buf.append(chunk, static_cast<size_t>(n));
+    if (!tls::ssl_write_all_with_timeout(ssl, sock, r.data(), r.size(), tls::kDefaultNetTimeoutMs)) {
+        SSL_free(ssl);
+        SSL_CTX_free(ctx);
+        tls::close_socket_fd(sock);
+        return {};
     }
+
+    int status = 0;
+    std::string headers;
+    std::string body;
+    std::string err;
+    bool ok = tls::read_http_response_ssl(
+        ssl, sock, tls::kDefaultNetTimeoutMs,
+        tls::kMaxHttpHeaderBytes, tls::kMaxHttpBodyBytes,
+        true, status, headers, body, err);
     SSL_shutdown(ssl);
     SSL_free(ssl);
     SSL_CTX_free(ctx);
-    close(sock);
-    auto pos = buf.find("\r\n\r\n");
-    if (pos == std::string::npos) return {};
-    return buf.substr(pos + 4);
+    tls::close_socket_fd(sock);
+    if (!ok || status < 200 || status >= 300) return {};
+    return body;
 }
 #else
-std::string https_get(const std::string&, const std::string&) { return {}; }
+std::string https_get(const std::string&, const std::string&, bool = false) { return {}; }
 #endif
 #else
-std::string https_get(const std::string&, const std::string&) { return {}; }
+std::string https_get(const std::string&, const std::string&, bool = false) { return {}; }
 #endif
 
 } // namespace
@@ -196,7 +209,7 @@ std::vector<DnsRecord> parse_doh_answer_json(const std::string& body, int* statu
         if (p == std::string::npos) return -1;
         p = body.find(':', p);
         if (p == std::string::npos) return -1;
-        return std::atoi(body.c_str() + p + 1);
+        return tls::parse_cstr_int_clamped(body.c_str() + p + 1, 0, 65535, -1);
     };
     if (status_out) *status_out = find_int("Status");
 
@@ -238,7 +251,7 @@ std::vector<DnsRecord> parse_doh_answer_json(const std::string& body, int* statu
         if (type_at == std::string::npos) break;
         auto colon = slice.find(':', type_at);
         if (colon == std::string::npos) break;
-        int t = std::atoi(slice.c_str() + colon + 1);
+        int t = tls::parse_cstr_int_clamped(slice.c_str() + colon + 1, 0, 65535, 0);
         auto obj_end = slice.find('}', type_at);
         if (obj_end == std::string::npos) obj_end = slice.size();
 
@@ -246,7 +259,9 @@ std::vector<DnsRecord> parse_doh_answer_json(const std::string& body, int* statu
         int ttl = 0;
         if (ttl_at != std::string::npos && ttl_at < obj_end) {
             auto tc = slice.find(':', ttl_at);
-            if (tc != std::string::npos) ttl = std::atoi(slice.c_str() + tc + 1);
+            if (tc != std::string::npos) {
+                ttl = tls::parse_cstr_int_clamped(slice.c_str() + tc + 1, 0, INT_MAX, 0);
+            }
         }
         auto data_at = slice.find("\"data\"", type_at);
         std::string data;
@@ -312,63 +327,15 @@ DohQueryResult doh_lookup(const std::string& qname, uint16_t qtype) {
 DohQueryResult doh_lookup_url(const std::string& endpoint, const std::string& qname, uint16_t qtype) {
     DohQueryResult out;
     out.endpoint = endpoint;
-    const char* type_name = "A";
-    if (qtype == DNS_TYPE_AAAA) type_name = "AAAA";
-    else if (qtype == DNS_TYPE_NS) type_name = "NS";
-    else if (qtype == DNS_TYPE_MX) type_name = "MX";
-    else if (qtype == DNS_TYPE_TXT) type_name = "TXT";
-    else if (qtype == DNS_TYPE_SOA) type_name = "SOA";
-    std::string url = endpoint;
-    if (endpoint.find("dns-query") != std::string::npos)
-        url = "https://dns.google/resolve?name=" + url_encode(qname) + "&type=" + type_name;
-    else {
-        if (url.find('?') == std::string::npos) url += "?";
-        else url += "&";
-        url += "name=" + url_encode(qname) + "&type=" + type_name;
+    std::string ssrf_err;
+    if (!tls::validate_url_target(endpoint, false, &ssrf_err)) {
+        out.error = ssrf_err;
+        return out;
     }
-    {
-        std::ofstream qout("/tmp/whitedns-doh.q", std::ios::binary);
-        std::string labels;
-        for (size_t i = 0; i < qname.size();) {
-            auto d = qname.find('.', i);
-            size_t len = (d == std::string::npos ? qname.size() : d) - i;
-            labels.push_back(static_cast<char>(len));
-            labels.append(qname, i, len);
-            if (d == std::string::npos) break;
-            i = d + 1;
-        }
-        labels.push_back(0);
-        std::string pkt;
-        pkt.push_back(0x12); pkt.push_back(0x34);
-        pkt.push_back(0x01); pkt.push_back(0x00);
-        pkt.push_back(0x00); pkt.push_back(0x01);
-        pkt.append(6, '\0');
-        pkt += labels;
-        pkt.push_back(0); pkt.push_back(1);
-        pkt.push_back(0); pkt.push_back(1);
-        qout.write(pkt.data(), static_cast<std::streamsize>(pkt.size()));
-        qout.close();
-                // Shell curl disabled (CodeQL command injection). Use native DoH path only.
-        (void)endpoint;
-    }
-    out.error = "doh/no-shell"; // curl/popen removed for security
-    if (true) { return out; }
-    std::string body;
-    if (body.empty()) { out.error = "doh/empty"; return out; }
-    auto status_at = body.find("\"Status\"");
-    if (status_at != std::string::npos) out.status = std::atoi(body.c_str() + body.find(':', status_at) + 1);
-    size_t cursor = 0;
-    while (true) {
-        auto data_at = body.find("\"data\"", cursor);
-        if (data_at == std::string::npos) break;
-        auto q1 = body.find('"', body.find(':', data_at) + 1);
-        auto q2 = body.find('"', q1 + 1);
-        if (q1 == std::string::npos || q2 == std::string::npos) break;
-        std::string data = body.substr(q1 + 1, q2 - q1 - 1);
-        if (!data.empty()) out.records.push_back(record_from_doh(qtype, 0, data));
-        cursor = q2 + 1;
-    }
-    out.ok = true;
+    (void)qname;
+    (void)qtype;
+    // Shell curl disabled (command injection). Temporary /tmp query dump removed.
+    out.error = "doh/no-shell";
     return out;
 }
 

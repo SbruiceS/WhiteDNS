@@ -71,6 +71,32 @@ case "$NODE" in
     ;;
 esac
 
+if ! [[ "$IFACE" =~ ^[A-Za-z0-9._-]{1,15}$ ]]; then
+  echo "Invalid --interface '$IFACE'." >&2
+  exit 2
+fi
+if ! [[ "$DELAY" =~ ^[0-9]+(\.[0-9]+)?(us|ms|s)$ ]]; then
+  echo "Invalid --delay '$DELAY' (expected e.g. 80ms)." >&2
+  exit 2
+fi
+if ! [[ "$JITTER" =~ ^[0-9]+(\.[0-9]+)?(us|ms|s)$ ]]; then
+  echo "Invalid --jitter '$JITTER' (expected e.g. 20ms)." >&2
+  exit 2
+fi
+if ! [[ "$LOSS" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+  echo "Invalid --loss '$LOSS' (expected numeric percentage 0..100)." >&2
+  exit 2
+fi
+if ! python3 - "$LOSS" <<'PY'
+import sys
+v = float(sys.argv[1])
+raise SystemExit(0 if 0.0 <= v <= 100.0 else 1)
+PY
+then
+  echo "Invalid --loss '$LOSS' (must be between 0 and 100)." >&2
+  exit 2
+fi
+
 CONTAINER="${PREFIX}-${TOPO_NAME}-${NODE}"
 
 if [[ "$CONTAINER" != wdlab2-whitedns-p2-fabric-* ]]; then

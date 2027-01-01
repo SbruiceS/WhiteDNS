@@ -62,7 +62,7 @@ topology:
     # Rogue CoreDNS responder returning spoofed 203.0.113.66 for poison-gate tests
     rogue-coredns:
       kind: linux
-      image: coredns/coredns:latest
+      image: coredns/coredns:1.15.0  # pin @sha256:<digest> via Dependabot/CI
       mgmt-ipv4: 172.31.252.30
       cmd: -conf /etc/coredns/Corefile
       binds:
@@ -71,7 +71,7 @@ topology:
     # Passive DNS sensor capturing JSON dns.log via Zeek
     zeek:
       kind: linux
-      image: zeek/zeek:latest
+      image: zeek/zeek:8.0.12  # pin @sha256:<digest> via Dependabot/CI
       mgmt-ipv4: 172.31.252.40
       cmd: sh -c "mkdir -p /tmp/zeek-logs && cd /tmp/zeek-logs && exec zeek -C -i eth0 /etc/zeek/local.zeek"
       binds:

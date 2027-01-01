@@ -1,28 +1,26 @@
 #include "whitedns/core/Transport.h"
+#include "whitedns/core/TlsVerify.h"
 
 #include <cerrno>
 #include <chrono>
+#include <climits>
 #include <cstring>
 
 #ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <winsock2.h>
-#include <ws2tcpip.h>
 #ifndef MSG_WAITALL
 #define MSG_WAITALL 0
 #endif
 using socket_t = SOCKET;
+using io_ret_t = int;
 constexpr socket_t kInvalid = INVALID_SOCKET;
 #else
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <netdb.h>
-#include <sys/select.h>
 #include <sys/socket.h>
 #include <unistd.h>
 using socket_t = int;
+using io_ret_t = ssize_t;
 constexpr socket_t kInvalid = -1;
 #endif
 
@@ -67,18 +65,10 @@ bool would_block_err() {
 }
 
 bool wait_sock(socket_t sock, bool write, std::chrono::milliseconds timeout) {
-#ifndef _WIN32
-    if (sock >= FD_SETSIZE) return false;
-#endif
-    if (timeout.count() <= 0) return false;
-    fd_set fds;
-    FD_ZERO(&fds);
-    FD_SET(sock, &fds);
-    timeval tv;
-    tv.tv_sec = static_cast<long>(timeout.count() / 1000);
-    tv.tv_usec = static_cast<long>((timeout.count() % 1000) * 1000);
-    int n = select(static_cast<int>(sock + 1), write ? nullptr : &fds, write ? &fds : nullptr, nullptr, &tv);
-    return n > 0 && FD_ISSET(sock, &fds);
+    long long ms = timeout.count();
+    if (ms <= 0) return false;
+    int wait_ms = ms > static_cast<long long>(INT_MAX) ? INT_MAX : static_cast<int>(ms);
+    return tls::wait_socket_fd(static_cast<tls::SocketFd>(sock), write, wait_ms);
 }
 
 } // namespace
@@ -102,6 +92,10 @@ TransportResult UdpTransport::query(const std::string& server,
     out.kind = TransportKind::Udp;
     out.endpoint = server + ":" + std::to_string(port);
     auto start = std::chrono::steady_clock::now();
+    if (packet.size() > 65535u) {
+        out.error = "transport/packet-too-large";
+        return out;
+    }
 
     addrinfo hints{};
     hints.ai_socktype = SOCK_DGRAM;
@@ -114,23 +108,47 @@ TransportResult UdpTransport::query(const std::string& server,
     for (addrinfo* ai = res; ai; ai = ai->ai_next) {
         socket_t sock = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
         if (sock == kInvalid) continue;
-        int sent = sendto(sock, reinterpret_cast<const char*>(packet.data()),
-                          static_cast<int>(packet.size()), 0, ai->ai_addr, static_cast<int>(ai->ai_addrlen));
-        if (sent != static_cast<int>(packet.size()) || !wait_sock(sock, false, timeout)) {
+        set_nonblocking(sock, true);
+        io_ret_t sent = sendto(sock, reinterpret_cast<const char*>(packet.data()),
+                               static_cast<int>(packet.size()), 0, ai->ai_addr, static_cast<int>(ai->ai_addrlen));
+        if (sent != static_cast<io_ret_t>(packet.size())) {
             close_sock(sock);
             continue;
         }
+        const auto deadline = std::chrono::steady_clock::now() + timeout;
         std::vector<uint8_t> buf(4096);
-        int n = recvfrom(sock, reinterpret_cast<char*>(buf.data()), static_cast<int>(buf.size()), 0, nullptr, nullptr);
-        close_sock(sock);
-        if (n > 0) {
+        while (std::chrono::steady_clock::now() < deadline) {
+            auto rem = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+            if (rem.count() <= 0 || !wait_sock(sock, false, rem)) break;
+            sockaddr_storage peer{};
+#ifdef _WIN32
+            int peer_len = static_cast<int>(sizeof(peer));
+#else
+            socklen_t peer_len = sizeof(peer);
+#endif
+            io_ret_t n = recvfrom(sock, reinterpret_cast<char*>(buf.data()), static_cast<int>(buf.size()), 0,
+                                  reinterpret_cast<sockaddr*>(&peer), &peer_len);
+            if (n < 0) {
+                if (would_block_err()) continue;
+#ifndef _WIN32
+                if (errno == EINTR) continue;
+#endif
+                break;
+            }
+            if (n == 0) continue;
+            // Verify responder IP and port match the queried resolver.
+            if (!tls::sockaddr_matches_ip_port(reinterpret_cast<const sockaddr*>(&peer), ai->ai_addr)) {
+                continue;
+            }
             buf.resize(static_cast<size_t>(n));
+            close_sock(sock);
             out.ok = true;
             out.bytes = std::move(buf);
             out.rtt = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
             freeaddrinfo(res);
             return out;
         }
+        close_sock(sock);
     }
     freeaddrinfo(res);
     out.error = "transport/timeout";
@@ -146,6 +164,10 @@ TransportResult TcpTransport::query(const std::string& server,
     out.kind = TransportKind::Tcp;
     out.endpoint = server + ":" + std::to_string(port);
     auto start = std::chrono::steady_clock::now();
+    if (packet.size() > 65535u) {
+        out.error = "transport/packet-too-large";
+        return out;
+    }
 
     addrinfo hints{};
     hints.ai_socktype = SOCK_STREAM;
@@ -193,9 +215,12 @@ TransportResult TcpTransport::query(const std::string& server,
         while (sent_total < framed.size()) {
             auto rem = remaining_ms();
             if (rem.count() <= 0 || !wait_sock(sock, true, rem)) break;
-            int s = send(sock, reinterpret_cast<const char*>(framed.data() + sent_total), static_cast<int>(framed.size() - sent_total), 0);
+            io_ret_t s = send(sock, reinterpret_cast<const char*>(framed.data() + sent_total), static_cast<int>(framed.size() - sent_total), 0);
             if (s <= 0) {
                 if (s < 0 && would_block_err()) continue;
+#ifndef _WIN32
+                if (s < 0 && errno == EINTR) continue;
+#endif
                 break;
             }
             sent_total += static_cast<size_t>(s);
@@ -209,9 +234,12 @@ TransportResult TcpTransport::query(const std::string& server,
         while (lgot < 2) {
             auto rem = remaining_ms();
             if (rem.count() <= 0 || !wait_sock(sock, false, rem)) break;
-            int r = recv(sock, reinterpret_cast<char*>(nlen + lgot), static_cast<int>(2 - lgot), 0);
+            io_ret_t r = recv(sock, reinterpret_cast<char*>(nlen + lgot), static_cast<int>(2 - lgot), 0);
             if (r <= 0) {
                 if (r < 0 && would_block_err()) continue;
+#ifndef _WIN32
+                if (r < 0 && errno == EINTR) continue;
+#endif
                 break;
             }
             lgot += static_cast<size_t>(r);
@@ -226,9 +254,12 @@ TransportResult TcpTransport::query(const std::string& server,
         while (got < need) {
             auto rem = remaining_ms();
             if (rem.count() <= 0 || !wait_sock(sock, false, rem)) break;
-            int n = recv(sock, reinterpret_cast<char*>(buf.data() + got), static_cast<int>(need - got), 0);
+            io_ret_t n = recv(sock, reinterpret_cast<char*>(buf.data() + got), static_cast<int>(need - got), 0);
             if (n <= 0) {
                 if (n < 0 && would_block_err()) continue;
+#ifndef _WIN32
+                if (n < 0 && errno == EINTR) continue;
+#endif
                 break;
             }
             got += static_cast<size_t>(n);

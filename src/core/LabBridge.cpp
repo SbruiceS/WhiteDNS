@@ -21,6 +21,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <sstream>
@@ -55,16 +57,35 @@ std::string json_esc(const std::string& s) {
     return out;
 }
 
+constexpr uint64_t kMaxLabFileBytes = 16ULL * 1024ULL * 1024ULL; // 16 MiB
+constexpr int kMaxSplitDepth = 64;
+constexpr size_t kMaxSplitIterations = 10000u;
+
 std::string read_file_all(const std::string& path, bool* ok) {
-    std::ifstream in(path);
+    std::error_code ec;
+    const uint64_t fsz = std::filesystem::file_size(path, ec);
+    if (!ec && fsz > kMaxLabFileBytes) {
+        if (ok) *ok = false;
+        return {};
+    }
+    std::ifstream in(path, std::ios::binary);
     if (!in) {
         if (ok) *ok = false;
         return {};
     }
+    std::string buf;
+    buf.reserve((!ec && fsz < 1024u * 1024u) ? static_cast<size_t>(fsz) : 4096u);
+    char chunk[8192];
+    while (in.read(chunk, sizeof(chunk)) || in.gcount() > 0) {
+        const size_t got = static_cast<size_t>(in.gcount());
+        if (buf.size() + got > kMaxLabFileBytes) {
+            if (ok) *ok = false;
+            return {};
+        }
+        buf.append(chunk, got);
+    }
     if (ok) *ok = true;
-    std::ostringstream ss;
-    ss << in.rdbuf();
-    return ss.str();
+    return buf;
 }
 
 std::string extract_string_field(const std::string& obj, const std::string& key) {
@@ -73,11 +94,33 @@ std::string extract_string_field(const std::string& obj, const std::string& key)
     if (p == std::string::npos) return {};
     p = obj.find(':', p + pat.size());
     if (p == std::string::npos) return {};
-    p = obj.find('"', p + 1);
-    if (p == std::string::npos) return {};
-    auto e = obj.find('"', p + 1);
-    if (e == std::string::npos) return {};
-    return obj.substr(p + 1, e - p - 1);
+    ++p;
+    while (p < obj.size() && (obj[p] == ' ' || obj[p] == '\t' || obj[p] == '\n' || obj[p] == '\r')) ++p;
+    if (p >= obj.size() || obj[p] != '"') return {};
+    ++p;
+    std::string out;
+    while (p < obj.size()) {
+        char c = obj[p++];
+        if (c == '"') return out;
+        if (c == '\\') {
+            if (p >= obj.size()) return {};
+            char esc = obj[p++];
+            switch (esc) {
+                case '"':  out.push_back('"'); break;
+                case '\\': out.push_back('\\'); break;
+                case '/':  out.push_back('/'); break;
+                case 'b':  out.push_back('\b'); break;
+                case 'f':  out.push_back('\f'); break;
+                case 'n':  out.push_back('\n'); break;
+                case 'r':  out.push_back('\r'); break;
+                case 't':  out.push_back('\t'); break;
+                default:   out.push_back(esc); break;
+            }
+        } else {
+            out.push_back(c);
+        }
+    }
+    return {};
 }
 
 bool extract_int_field(const std::string& obj, const std::string& key, int64_t& out) {
@@ -105,14 +148,17 @@ bool extract_int_field(const std::string& obj, const std::string& key, int64_t& 
     }
 }
 
-std::vector<std::string> split_json_objects(const std::string& text) {
+std::vector<std::string> split_json_objects_bounded(const std::string& text,
+                                                     int rec_depth,
+                                                     size_t& obj_budget) {
+    if (rec_depth > kMaxSplitDepth || obj_budget == 0) return {};
     // Unwrap {"rules": [ ... ]} wrapper BEFORE scanning brace depth, otherwise
     // the outer object itself contains "src_cidr" and would be treated as 1 rule.
     auto rp = text.find("\"rules\"");
     if (rp != std::string::npos) {
         auto lb = text.find('[', rp);
         if (lb != std::string::npos) {
-            return split_json_objects(text.substr(lb));
+            return split_json_objects_bounded(text.substr(lb), rec_depth + 1, obj_budget);
         }
     }
 
@@ -121,7 +167,10 @@ std::vector<std::string> split_json_objects(const std::string& text) {
     size_t start = 0;
     bool in_str = false;
     bool esc = false;
-    for (size_t i = 0; i < text.size(); ++i) {
+    size_t iters = 0;
+    const size_t max_chars = text.size();
+    for (size_t i = 0; i < max_chars; ++i) {
+        if (++iters > kMaxLabFileBytes || obj_budget == 0) break;
         char c = text[i];
         if (in_str) {
             if (esc) esc = false;
@@ -133,9 +182,12 @@ std::vector<std::string> split_json_objects(const std::string& text) {
         if (c == '{') {
             if (depth == 0) start = i;
             ++depth;
+            if (depth > kMaxSplitDepth) return objs;
         } else if (c == '}') {
+            if (depth <= 0) continue;
             --depth;
             if (depth == 0) {
+                --obj_budget;
                 std::string candidate = text.substr(start, i - start + 1);
                 if (candidate.find("\"src_cidr\"") != std::string::npos) {
                     objs.push_back(std::move(candidate));
@@ -144,6 +196,11 @@ std::vector<std::string> split_json_objects(const std::string& text) {
         }
     }
     return objs;
+}
+
+std::vector<std::string> split_json_objects(const std::string& text) {
+    size_t budget = kMaxSplitIterations;
+    return split_json_objects_bounded(text, 0, budget);
 }
 
 std::vector<double> extract_double_array(const std::string& text, const std::string& key) {

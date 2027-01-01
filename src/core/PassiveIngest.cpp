@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <limits>
@@ -18,6 +19,24 @@ namespace whitedns::core {
 namespace {
 
 constexpr int kMaxJsonDepth = 64;
+constexpr uint64_t kMaxPassiveFileBytes = 64ULL * 1024ULL * 1024ULL; // 64 MiB
+constexpr size_t kMaxPassiveLineBytes = 1024ULL * 1024ULL;           // 1 MiB
+
+bool read_line_capped(std::istream& in, std::string& out, size_t max_bytes, bool& too_long) {
+    out.clear();
+    too_long = false;
+    int ch = in.get();
+    if (ch == std::char_traits<char>::eof()) return false;
+    while (ch != std::char_traits<char>::eof() && ch != '\n') {
+        if (out.size() < max_bytes) {
+            out.push_back(static_cast<char>(ch));
+        } else {
+            too_long = true;
+        }
+        ch = in.get();
+    }
+    return true;
+}
 
 std::string strip_trailing_cr(std::string line) {
     while (!line.empty() && line.back() == '\r') {
@@ -1334,8 +1353,18 @@ PassiveIngestSummary ingest_passive_stream(
     size_t non_ip_rr_count = 0;
 
     std::string raw_line;
-    while (std::getline(in, raw_line)) {
+    bool too_long = false;
+    uint64_t total_bytes = 0;
+    while (read_line_capped(in, raw_line, kMaxPassiveLineBytes, too_long)) {
+        total_bytes += static_cast<uint64_t>(raw_line.size()) + 1ULL;
+        if (total_bytes > kMaxPassiveFileBytes) {
+            break;
+        }
         ++summary.lines_read;
+        if (too_long) {
+            ++summary.skipped;
+            continue;
+        }
         const std::string line = strip_trailing_cr(raw_line);
         const std::string trimmed = trim(line);
         if (trimmed.empty()) {
@@ -1418,13 +1447,22 @@ PassiveIngestSummary ingest_passive_file(
     bool* file_ok,
     DnsKnowledgeGraph* graph_out,
     const std::vector<std::string>& sinkholes) {
-    std::ifstream ifs(path, std::ios::in | std::ios::binary);
-    if (!ifs.is_open()) {
-        if (file_ok != nullptr) *file_ok = false;
+    auto empty_summary = [&]() {
         PassiveIngestSummary empty;
         empty.tunnel_report = TunnelWindow{}.evaluate(true);
         empty.summary_json = build_summary_json(empty);
         return empty;
+    };
+    std::error_code ec;
+    const uint64_t fsz = std::filesystem::file_size(path, ec);
+    if (!ec && fsz > kMaxPassiveFileBytes) {
+        if (file_ok != nullptr) *file_ok = false;
+        return empty_summary();
+    }
+    std::ifstream ifs(path, std::ios::in | std::ios::binary);
+    if (!ifs.is_open()) {
+        if (file_ok != nullptr) *file_ok = false;
+        return empty_summary();
     }
     if (file_ok != nullptr) *file_ok = true;
     return ingest_passive_stream(ifs, graph_out, sinkholes);

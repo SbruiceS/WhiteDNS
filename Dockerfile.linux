@@ -1,29 +1,45 @@
-# Use official Debian base image for broad Linux compatibility (including Kali Linux)
-FROM debian:bookworm-slim
+# Multi-stage WhiteDNS build (Debian bookworm-slim for broad Linux/Kali compatibility)
+# pin @sha256:<digest> via Dependabot/CI for immutable reproducible builds.
+FROM debian:bookworm-slim AS builder
 
-# Set environment variables to avoid interactive prompts during package installation
 ENV DEBIAN_FRONTEND=noninteractive
 
-# Install dependencies
-RUN apt-get update && apt-get install -y \
+RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     cmake \
     libjsoncpp-dev \
     libssl-dev \
-    git \
+    ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# Set working directory
 WORKDIR /app
-
-# Copy source code
 COPY . /app
 
-# Build WhiteDNS using CMake
-RUN cmake -B build -DCMAKE_BUILD_TYPE=Release -DWHITEDNS_RELEASE=ON && cmake --build build && cmake --install build --prefix /usr/local
+RUN cmake -B build -DCMAKE_BUILD_TYPE=Release -DWHITEDNS_RELEASE=ON \
+    && cmake --build build --parallel \
+    && strip build/whitedns \
+    && cmake --install build --prefix /usr/local
 
-# Set entrypoint to whitedns binary
+# Minimal non-root runtime image (runtime shared libraries only)
+# pin @sha256:<digest> via Dependabot/CI for immutable reproducible builds.
+FROM debian:bookworm-slim AS runtime
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libssl3 \
+    libjsoncpp25 \
+    ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system --gid 10001 whitedns \
+    && useradd --system --uid 10001 --gid 10001 --home-dir /nonexistent --shell /usr/sbin/nologin whitedns
+
+COPY --from=builder /usr/local/bin/whitedns /usr/local/bin/whitedns
+
+USER whitedns:whitedns
+
+# WhiteDNS is a one-shot CLI tool (not a long-running daemon); no container health probe applies.
+HEALTHCHECK NONE
+
 ENTRYPOINT ["whitedns"]
-
-# Default command to show help
 CMD ["-h"]

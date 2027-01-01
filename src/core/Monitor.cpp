@@ -2,6 +2,7 @@
 
 #include "whitedns/DnsTypes.h"
 #include "whitedns/core/CliDraw.h"
+#include "whitedns/core/PathSafe.h"
 #include "whitedns/core/ResolverEngine.h"
 
 #include <ctime>
@@ -53,12 +54,15 @@ std::string snapshot(const std::string& qname, const std::vector<std::string>& r
 }
 
 void respond(const std::string& qname, int sample, const std::string& detail) {
-    std::string adir = home() + "/.whitedns/alerts";
-    std::error_code ec; std::filesystem::create_directories(adir, ec);
-    std::ofstream out(adir + "/" + qname + ".alert");
+    std::filesystem::path adir = std::filesystem::path(home()) / ".whitedns" / "alerts";
+    if (!ensure_private_dir(adir)) return;
+    std::filesystem::path apath = adir / (safe_filename(qname) + ".alert");
+    if (!is_path_within(adir, apath)) return;
     auto t = std::time(nullptr);
-    out << "time=" << t << " sample=" << sample << "\n" << detail << "\n";
-    std::cout << "    response log " << adir << "/" << qname << ".alert\n";
+    std::ostringstream content;
+    content << "time=" << t << " sample=" << sample << "\n" << detail << "\n";
+    atomic_write_private(apath, content.str());
+    std::cout << "    response log " << apath.string() << "\n";
     std::cout << "    action dnssec-path " << qname << "\n";
     std::cout << "    action compare resolvers with -S\n";
     std::cout << "    action check NS and SOA before any change\n";
@@ -76,8 +80,9 @@ void run_monitor(const std::string& qname, int samples, int interval_s,
     draw_banner("WhiteDNS monitor", qname);
     std::cout << "  samples=" << samples << "  interval_s=" << interval_s
               << "  resolvers=" << res.size() << "\n";
-    std::string dir = home() + "/.whitedns/monitor";
-    std::error_code ec2; std::filesystem::create_directories(dir, ec2);
+    std::filesystem::path dir = std::filesystem::path(home()) / ".whitedns" / "monitor";
+    ensure_private_dir(dir);
+    std::filesystem::path snap_path = dir / (safe_filename(qname) + ".txt");
     std::string prev;
     int alerts = 0;
     for (int i = 1; i <= samples; ++i) {
@@ -108,13 +113,14 @@ void run_monitor(const std::string& qname, int samples, int interval_s,
                 break;
             }
         }
-        std::ofstream out(dir + "/" + qname + ".txt");
-        out << now;
+        if (is_path_within(dir, snap_path)) {
+            atomic_write_private(snap_path, now);
+        }
         prev = now;
         if (i < samples) std::this_thread::sleep_for(std::chrono::seconds(interval_s));
     }
     draw_rule();
-    std::cout << "  alerts=" << alerts << "  store " << dir << "/" << qname << ".txt\n";
+    std::cout << "  alerts=" << alerts << "  store " << snap_path.string() << "\n";
     std::cout << "  ALERT is a change or a split across resolvers. response is log and check, not an action on the network.\n";
 }
 

@@ -1,3 +1,4 @@
+#include "whitedns/core/PathSafe.h"
 #include "whitedns/core/Store.h"
 
 #include <cstdlib>
@@ -17,33 +18,24 @@ static std::string store_dir() {
 }
 
 static std::string safe_key(const std::string& key) {
-    std::string out;
-    for (char c : key) {
-        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-')
-            out.push_back(c);
-        else
-            out.push_back('_');
-    }
-    return out.empty() ? "empty" : out;
-}
-
-static bool ensure_dir(const std::string& dir) {
-    std::error_code ec;
-    fs::create_directories(dir, ec);
-    return !ec;
+    if (key.empty() || key == "." || key == "..") return "empty";
+    std::string safe = safe_filename(key);
+    return safe == "unknown" && key != "unknown" ? "empty" : safe;
 }
 
 bool store_put(const std::string& key, const std::string& value) {
-    std::string dir = store_dir();
-    if (!ensure_dir(dir)) return false;
-    std::ofstream out(dir + "/" + safe_key(key));
-    if (!out) return false;
-    out << value;
-    return true;
+    fs::path dir = store_dir();
+    if (!ensure_private_dir(dir)) return false;
+    fs::path target = dir / safe_key(key);
+    if (!is_path_within(dir, target)) return false;
+    return atomic_write_private(target, value);
 }
 
 std::string store_get(const std::string& key) {
-    std::ifstream in(store_dir() + "/" + safe_key(key));
+    fs::path dir = store_dir();
+    fs::path target = dir / safe_key(key);
+    if (!is_path_within(dir, target)) return {};
+    std::ifstream in(target);
     if (!in) return {};
     std::stringstream buf;
     buf << in.rdbuf();
@@ -51,7 +43,10 @@ std::string store_get(const std::string& key) {
 }
 
 bool store_has(const std::string& key) {
-    std::ifstream in(store_dir() + "/" + safe_key(key));
+    fs::path dir = store_dir();
+    fs::path target = dir / safe_key(key);
+    if (!is_path_within(dir, target)) return false;
+    std::ifstream in(target);
     return static_cast<bool>(in);
 }
 
@@ -60,15 +55,15 @@ void scheduler_resume(const std::string& name) { store_put("sched." + name, "run
 bool scheduler_is_paused(const std::string& name) { return store_get("sched." + name) == "paused"; }
 
 bool webhook_post(const std::string& payload) {
-    // No shell. Persist payload only. External delivery is out of process.
+    // No shell. Persist redacted payload only. External delivery is out of process.
     const char* url = std::getenv("WHITEDNS_WEBHOOK");
     if (!url || !*url) return false;
-    if (!ensure_dir(store_dir())) return false;
-    std::string tmp = store_dir() + "/webhook.body";
-    std::ofstream out(tmp);
-    if (!out) return false;
-    out << payload;
-    out.close();
+    fs::path dir = store_dir();
+    if (!ensure_private_dir(dir)) return false;
+    fs::path tmp = dir / "webhook.body";
+    if (!is_path_within(dir, tmp)) return false;
+    const std::string redacted = redact_secrets_strict(payload);
+    atomic_write_private(tmp, redacted);
     // Intentionally do not invoke curl/system: avoids OS command injection (CodeQL).
     (void)url;
     return false;

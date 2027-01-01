@@ -264,6 +264,8 @@ class TestPhase3SOARController(unittest.TestCase):
 
             gnmic_text = gnmic.read_text(encoding="utf-8")
             self.assertIn("gnmic -a 172.31.254.10:57400", gnmic_text)
+            self.assertIn('GNMIC_PASSWORD="$SRL_PASSWORD"', gnmic_text)
+            self.assertNotIn(' -p "$SRL_PASSWORD"', gnmic_text)
             self.assertIn('"$SRL_USERNAME"', gnmic_text)
             self.assertIn("--dry-run", gnmic_text)
             self.assertIn("whitedns-soar-block", gnmic_text)
@@ -361,6 +363,109 @@ class TestPhase3SOARController(unittest.TestCase):
         for rel in rel_refs:
             full = (PHASE3_DIR / rel).resolve()
             self.assertTrue(full.exists(), f"Missing topology-referenced path: {rel}")
+
+    def test_rpz_and_unbound_comment_newline_injection_sanitized(self) -> None:
+        raw = [
+            {
+                "finding_id": "WDNS-1\nevil-injected.lab 60 IN A 203.0.113.1\nlocal-zone: \"x.\" redirect\r\n;bad",
+                "domain": "target.whitedns.lab",
+                "ipv4": "203.0.113.77",
+                "confirmed": True,
+                "gates_passed": 3,
+                "stage": "CONFIRMED",
+            }
+        ]
+        decisions = respond.evaluate_findings(
+            respond.parse_input_findings(raw), self.policy, apply=True, now_utc=FIXED_NOW
+        )
+        rpz_text = respond.render_rpz_zone(decisions, self.policy, now_utc=FIXED_NOW)
+        unbound_text = respond.render_unbound_conf(decisions, self.policy, now_utc=FIXED_NOW)
+
+        self.assertNotIn("\nevil-injected.lab", rpz_text)
+        self.assertNotIn("\r", rpz_text)
+        self.assertNotIn("\nlocal-zone: \"x.\"", unbound_text)
+        self.assertNotIn("\r", unbound_text)
+        self.assertIn("target.whitedns.lab 3600 IN CNAME .", rpz_text)
+        self.assertIn('local-zone: "target.whitedns.lab." always_nxdomain', unbound_text)
+        # Only expected record/directive lines appear
+        rpz_data_lines = [ln for ln in rpz_text.splitlines() if ln and not ln.startswith(";") and not ln.startswith("$") and not ln.startswith(" ") and not ln.startswith("@")]
+        self.assertEqual(
+            rpz_data_lines,
+            [
+                "target.whitedns.lab 3600 IN CNAME .",
+                "32.77.113.0.203.rpz-ip 3600 IN CNAME .",
+            ],
+        )
+        unbound_directives = [ln.strip() for ln in unbound_text.splitlines() if ln.strip() and not ln.strip().startswith("#")]
+        self.assertEqual(
+            unbound_directives,
+            [
+                "server:",
+                'local-zone: "target.whitedns.lab." always_nxdomain',
+            ],
+        )
+
+    def test_require_3_gates_fails_closed_when_gates_missing(self) -> None:
+        raw = [
+            {
+                "finding_id": "NO-GATES-FIELD",
+                "domain": "nogates.whitedns.lab",
+                "confirmed": True,
+                "stage": "CONFIRMED",
+            },
+            {
+                "finding_id": "BOOL-GATES-FIELD",
+                "domain": "boolgates.whitedns.lab",
+                "confirmed": True,
+                "gates_passed": True,
+                "stage": "CONFIRMED",
+            },
+        ]
+        decisions = respond.evaluate_findings(
+            respond.parse_input_findings(raw), self.policy, apply=True, now_utc=FIXED_NOW
+        )
+        for d in decisions:
+            self.assertEqual(d.decision, "skipped_unconfirmed")
+            self.assertEqual(d.reason, "missing_gates_passed")
+
+    def test_audit_log_fails_closed_on_corrupt_tail_and_sets_0600(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            audit = Path(tmp) / "audit.jsonl"
+            audit.write_text("{corrupt json tail\n", encoding="utf-8")
+            with self.assertRaises(RuntimeError):
+                respond.append_audit_log(audit, [], apply=False, now_utc=FIXED_NOW)
+
+            # Missing/invalid decision_digest must also fail closed
+            audit.write_text('{"decision_digest":"not-a-sha256"}\n', encoding="utf-8")
+            with self.assertRaises(RuntimeError):
+                respond.append_audit_log(audit, [], apply=False, now_utc=FIXED_NOW)
+
+            # Fresh log should be created cleanly with restrictive mode on POSIX
+            fresh = Path(tmp) / "fresh.jsonl"
+            respond.append_audit_log(fresh, [], apply=False, now_utc=FIXED_NOW)
+            self.assertTrue(fresh.exists())
+            if os.name == "posix":
+                self.assertEqual(fresh.stat().st_mode & 0o777, 0o600)
+
+    def test_insecure_lab_tls_restricted_to_rfc1918_and_http_basic_auth_guard(self) -> None:
+        payload = {"jsonrpc": "2.0", "id": "t", "method": "set", "params": {"commands": []}}
+        env = {"SRL_USERNAME": "u", "SRL_PASSWORD": "p"}
+        with mock.patch.dict(os.environ, env, clear=False):
+            # Non-RFC1918 IP must be rejected for --insecure-lab-tls
+            with self.assertRaises(ValueError):
+                respond.push_srlinux_jsonrpc("https://203.0.113.10/jsonrpc", payload, insecure_lab_tls=True)
+            # Hostname must be rejected for --insecure-lab-tls
+            with self.assertRaises(ValueError):
+                respond.push_srlinux_jsonrpc("https://srl.example.com/jsonrpc", payload, insecure_lab_tls=True)
+            # Plaintext http:// to non-loopback must be rejected without explicit lab flag
+            with self.assertRaises(ValueError):
+                respond.push_srlinux_jsonrpc("http://172.31.254.10/jsonrpc", payload)
+
+    def test_validate_evidence_sha256(self) -> None:
+        good = "a" * 64
+        self.assertTrue(respond.validate_evidence_sha256(good, strict=True))
+        with self.assertRaises(ValueError):
+            respond.validate_evidence_sha256("deadbeef", strict=True)
 
 
 if __name__ == "__main__":

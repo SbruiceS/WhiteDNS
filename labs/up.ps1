@@ -11,7 +11,7 @@
 param(
     [ValidateSet("up", "pull", "clab", "down")]
     [string]$Mode = "up",
-    [string]$ClabImage = $(if ($env:CLAB_IMAGE) { $env:CLAB_IMAGE } else { "ghcr.io/srl-labs/clab:latest" }),
+    [string]$ClabImage = $(if ($env:CLAB_IMAGE) { $env:CLAB_IMAGE } else { "ghcr.io/srl-labs/clab:0.79.0" }),
     [string]$SrlinuxImage = $(if ($env:SRLINUX_IMAGE) { $env:SRLINUX_IMAGE } else { "ghcr.io/nokia/srlinux:25.3.3" })
 )
 

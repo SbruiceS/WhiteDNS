@@ -4,6 +4,7 @@
 #include "whitedns/Dnssec.h"
 #include "whitedns/IanaDns.h"
 #include "whitedns/core/DohClient.h"
+#include "whitedns/core/PathSafe.h"
 #include "whitedns/core/Transport.h"
 #include "whitedns/core/Wire.h"
 
@@ -225,88 +226,61 @@ std::string iso8601_utc_now() {
     return out.str();
 }
 
-// Self-contained RFC 6234 / FIPS 180-4 SHA-256 hex digest (zero external deps).
+// FIPS 180-4 SHA-256 hex digest via shared standalone helper (works identically with/without OpenSSL).
 std::string sha256_hex(const std::string& input) {
-    static const uint32_t k[64] = {
-        0x428a2f98u, 0x71374491u, 0xb5c0fbcfu, 0xe9b5dba5u, 0x3956c25bu, 0x59f111f1u, 0x923f82a4u, 0xab1c5ed5u,
-        0xd807aa98u, 0x12835b01u, 0x243185beu, 0x550c7dc3u, 0x72be5d74u, 0x80deb1feu, 0x9bdc06a7u, 0xc19bf174u,
-        0xe49b69c1u, 0xefbe4786u, 0x0fc19dc6u, 0x240ca1ccu, 0x2de92c6fu, 0x4a7484aau, 0x5cb0a9dcu, 0x76f988dau,
-        0x983e5152u, 0xa831c66du, 0xb00327c8u, 0xbf597fc7u, 0xc6e00bf3u, 0xd5a79147u, 0x06ca6351u, 0x14292967u,
-        0x27b70a85u, 0x2e1b2138u, 0x4d2c6dfcu, 0x53380d13u, 0x650a7354u, 0x766a0abbu, 0x81c2c92eu, 0x92722c85u,
-        0xa2bfe8a1u, 0xa81a664bu, 0xc24b8b70u, 0xc76c51a3u, 0xd192e819u, 0xd6990624u, 0xf40e3585u, 0x106aa070u,
-        0x19a4c116u, 0x1e376c08u, 0x2748774cu, 0x34b0bcb5u, 0x391c0cb3u, 0x4ed8aa4au, 0x5b9cca4fu, 0x682e6ff3u,
-        0x748f82eeu, 0x78a5636fu, 0x84c87814u, 0x8cc70208u, 0x90befffau, 0xa4506cebu, 0xbef9a3f7u, 0xc67178f2u
-    };
-    auto rotr = [](uint32_t x, uint32_t n) -> uint32_t { return (x >> n) | (x << (32u - n)); };
+    return whitedns::core::sha256_hex_standalone(input);
+}
 
-    std::vector<uint8_t> msg(input.begin(), input.end());
-    const uint64_t bit_len = static_cast<uint64_t>(msg.size()) * 8ULL;
-    msg.push_back(0x80u);
-    while ((msg.size() % 64u) != 56u) msg.push_back(0x00u);
-    for (int i = 7; i >= 0; --i) {
-        msg.push_back(static_cast<uint8_t>((bit_len >> (i * 8)) & 0xffu));
-    }
+std::string build_canonical_evidence_json(const std::string& domain,
+                                          const std::string& schema,
+                                          int fault_score,
+                                          const std::string& observed_at,
+                                          const std::vector<FrameworkFinding>& findings,
+                                          const std::vector<DnsResponse>& queries) {
+    Json::Value canon(Json::objectValue);
+    canon["domain"] = domain;
+    if (!schema.empty()) canon["schema"] = schema;
+    if (fault_score >= 0) canon["fault_score"] = fault_score;
+    if (!observed_at.empty()) canon["observed_at"] = observed_at;
 
-    uint32_t h[8] = {
-        0x6a09e667u, 0xbb67ae85u, 0x3c6ef372u, 0xa54ff53au,
-        0x510e527fu, 0x9b05688cu, 0x1f83d9abu, 0x5be0cd19u
-    };
-
-    for (size_t chunk = 0; chunk < msg.size(); chunk += 64u) {
-        uint32_t w[64] = {};
-        for (size_t i = 0; i < 16u; ++i) {
-            size_t j = chunk + i * 4u;
-            w[i] = (static_cast<uint32_t>(msg[j]) << 24) |
-                   (static_cast<uint32_t>(msg[j + 1u]) << 16) |
-                   (static_cast<uint32_t>(msg[j + 2u]) << 8) |
-                   static_cast<uint32_t>(msg[j + 3u]);
+    std::set<std::string> sorted_resolvers;
+    std::vector<std::string> sorted_answers;
+    for (const auto& q : queries) {
+        if (!q.server.empty()) sorted_resolvers.insert(q.server);
+        for (const auto& rec : q.answers) {
+            sorted_answers.push_back(q.server + "|" + rec.type_name + "|" +
+                                     std::to_string(rec.ttl) + "|" + rec.value);
         }
-        for (size_t i = 16u; i < 64u; ++i) {
-            uint32_t s0 = rotr(w[i - 15u], 7u) ^ rotr(w[i - 15u], 18u) ^ (w[i - 15u] >> 3);
-            uint32_t s1 = rotr(w[i - 2u], 17u) ^ rotr(w[i - 2u], 19u) ^ (w[i - 2u] >> 10);
-            w[i] = w[i - 16u] + s0 + w[i - 7u] + s1;
-        }
-        uint32_t a = h[0], b = h[1], c = h[2], d = h[3];
-        uint32_t e = h[4], f = h[5], g = h[6], hh = h[7];
-        for (size_t i = 0; i < 64u; ++i) {
-            uint32_t S1 = rotr(e, 6u) ^ rotr(e, 11u) ^ rotr(e, 25u);
-            uint32_t ch = (e & f) ^ ((~e) & g);
-            uint32_t temp1 = hh + S1 + ch + k[i] + w[i];
-            uint32_t S0 = rotr(a, 2u) ^ rotr(a, 13u) ^ rotr(a, 22u);
-            uint32_t maj = (a & b) ^ (a & c) ^ (b & c);
-            uint32_t temp2 = S0 + maj;
-            hh = g;
-            g = f;
-            f = e;
-            e = d + temp1;
-            d = c;
-            c = b;
-            b = a;
-            a = temp1 + temp2;
-        }
-        h[0] += a; h[1] += b; h[2] += c; h[3] += d;
-        h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
     }
+    std::sort(sorted_answers.begin(), sorted_answers.end());
 
-    std::ostringstream out;
-    out << std::hex << std::setfill('0');
-    for (uint32_t word : h) {
-        out << std::setw(8) << word;
+    Json::Value res_arr(Json::arrayValue);
+    for (const auto& s : sorted_resolvers) res_arr.append(s);
+    canon["resolvers"] = res_arr;
+
+    Json::Value ans_arr(Json::arrayValue);
+    for (const auto& a : sorted_answers) ans_arr.append(a);
+    canon["answers"] = ans_arr;
+
+    Json::Value f_arr(Json::arrayValue);
+    for (const auto& f : findings) {
+        Json::Value item(Json::objectValue);
+        item["finding_id"] = f.finding_id;
+        item["status"] = f.status;
+        item["severity"] = f.severity;
+        item["message"] = f.message;
+        item["rfc_ref"] = f.rfc_ref;
+        item["mitre_id"] = f.mitre_id;
+        item["isaca_control"] = f.isaca_control;
+        f_arr.append(item);
     }
-    return out.str();
+    canon["findings"] = f_arr;
+    return canon.toStyledString();
 }
 
 std::string canonical_audit_payload(const FrameworkAuditReport& r) {
-    std::ostringstream out;
-    out << "domain=" << r.domain << "\n"
-        << "schema=" << r.schema << "\n"
-        << "fault_score=" << r.fault_score << "\n";
-    for (const auto& f : r.findings) {
-        out << f.finding_id << "|" << f.status << "|" << f.severity << "|"
-            << f.rfc_ref << "|" << f.mitre_id << "|" << f.isaca_control << "|"
-            << f.message << "\n";
-    }
-    return out.str();
+    return build_canonical_evidence_json(r.domain, r.schema, r.fault_score, "",
+                                         r.findings, r.queries);
 }
 
 std::string conclusion_from_statuses(const std::vector<std::string>& statuses, bool manual_only) {
@@ -1633,14 +1607,11 @@ Json::Value framework_audit_to_json(const FrameworkAuditReport& report) {
     diff["changed"] = Json::Value(Json::arrayValue);
     root["diff"] = diff;
 
-    // Compact evidence hash over domain + finding ids + statuses.
-    std::string canon = report.domain;
-    for (const auto& f : report.findings) canon += f.finding_id + f.status;
-    unsigned long h = 1469598103934665603ull;
-    for (unsigned char c : canon) { h ^= c; h *= 1099511628211ull; }
-    std::ostringstream hex;
-    hex << std::hex << h;
-    root["evidence_sha256"] = hex.str();
+    // Canonical FIPS 180-4 SHA-256 evidence hash (64 lowercase hex chars).
+    const std::string canon = build_canonical_evidence_json(
+        report.domain, report.schema, report.fault_score,
+        root["observed_at"].asString(), report.findings, report.queries);
+    root["evidence_sha256"] = whitedns::core::sha256_hex_standalone(canon);
     return root;
 }
 

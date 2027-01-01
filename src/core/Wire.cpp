@@ -22,12 +22,12 @@ void write_u32(std::vector<uint8_t>& out, uint32_t value) {
 }
 
 uint16_t read_u16(const std::vector<uint8_t>& data, size_t offset) {
-    if (offset + 2 > data.size()) throw std::runtime_error("parse/short");
+    if (offset > data.size() || data.size() - offset < 2) throw std::runtime_error("parse/short");
     return static_cast<uint16_t>((data[offset] << 8) | data[offset + 1]);
 }
 
 uint32_t read_u32(const std::vector<uint8_t>& data, size_t offset) {
-    if (offset + 4 > data.size()) throw std::runtime_error("parse/short");
+    if (offset > data.size() || data.size() - offset < 4) throw std::runtime_error("parse/short");
     return (static_cast<uint32_t>(read_u16(data, offset)) << 16) | read_u16(data, offset + 2);
 }
 
@@ -109,7 +109,7 @@ std::string decode_qname(const std::vector<uint8_t>& packet, size_t& offset, int
         wire_len += static_cast<size_t>(len) + 1;
         if (wire_len + 1 > 255) throw std::runtime_error("parse/name-too-long");
         ++cursor;
-        if (cursor + len > packet.size()) throw std::runtime_error("parse/short");
+        if (len > packet.size() - cursor) throw std::runtime_error("parse/short");
         if (!name.empty()) name.push_back('.');
         name.append(reinterpret_cast<const char*>(&packet[cursor]), len);
         cursor += len;
@@ -232,7 +232,7 @@ SvcbData parse_svcb_rdata(const std::vector<uint8_t>& rdata,
             out.error = "svcb/target-too-long";
             return out;
         }
-        if (off + len > rdata.size()) {
+        if (len > rdata.size() - off) {
             out.error = "svcb/short-target";
             return out;
         }
@@ -255,14 +255,14 @@ SvcbData parse_svcb_rdata(const std::vector<uint8_t>& rdata,
     bool have_prev = false;
     uint16_t prev_key = 0;
     while (off < rdata.size()) {
-        if (off + 4 > rdata.size()) {
+        if (rdata.size() - off < 4) {
             out.error = "svcb/short-param";
             return out;
         }
         uint16_t key = read_u16(rdata, off);
         uint16_t vlen = read_u16(rdata, off + 2);
         off += 4;
-        if (off + vlen > rdata.size()) {
+        if (vlen > rdata.size() - off) {
             out.error = "svcb/param-overrun";
             return out;
         }
@@ -286,7 +286,7 @@ SvcbData parse_svcb_rdata(const std::vector<uint8_t>& rdata,
             }
             while (p < end) {
                 uint8_t alen = rdata[p++];
-                if (alen == 0 || p + alen > end) {
+                if (alen == 0 || alen > end - p) {
                     out.error = "svcb/bad-alpn";
                     return out;
                 }
@@ -334,7 +334,7 @@ CaaData parse_caa_rdata(const std::vector<uint8_t>& rdata) {
         out.error = "caa/empty-tag";
         return out;
     }
-    if (2u + tag_len > rdata.size()) {
+    if (static_cast<size_t>(tag_len) > rdata.size() - 2) {
         out.error = "caa/short-tag";
         return out;
     }
@@ -413,6 +413,9 @@ Message parse_message(const std::vector<uint8_t>& packet) {
             offset += 2;
             for (uint16_t i = 1; i < qd; ++i) {
                 decode_qname(packet, offset);
+                if (offset > packet.size() || packet.size() - offset < 4) {
+                    throw std::runtime_error("parse/short-question");
+                }
                 offset += 4;
             }
         }
@@ -429,7 +432,7 @@ Message parse_message(const std::vector<uint8_t>& packet) {
                 offset += 4;
                 uint16_t rdlen = read_u16(packet, offset);
                 offset += 2;
-                if (offset + rdlen > packet.size()) throw std::runtime_error("parse/short-rdata");
+                if (rdlen > packet.size() - offset) throw std::runtime_error("parse/short-rdata");
                 rec.rdata.assign(packet.begin() + static_cast<std::ptrdiff_t>(offset),
                                  packet.begin() + static_cast<std::ptrdiff_t>(offset + rdlen));
                 rec.type_name = dns_type_to_string(rec.type);
@@ -447,13 +450,13 @@ Message parse_message(const std::vector<uint8_t>& packet) {
 
                     size_t opt_off = 0;
                     while (opt_off < rec.rdata.size()) {
-                        if (opt_off + 4 > rec.rdata.size()) {
+                        if (rec.rdata.size() - opt_off < 4) {
                             throw std::runtime_error("parse/bad-edns-option");
                         }
                         uint16_t opt_code = read_u16(rec.rdata, opt_off);
                         uint16_t opt_len = read_u16(rec.rdata, opt_off + 2);
                         opt_off += 4;
-                        if (opt_off + opt_len > rec.rdata.size()) {
+                        if (opt_len > rec.rdata.size() - opt_off) {
                             throw std::runtime_error("parse/bad-edns-option");
                         }
                         EdnsOption opt;
@@ -522,15 +525,15 @@ Message parse_message(const std::vector<uint8_t>& packet) {
                     }
                 } else if (rec.type == DNS_TYPE_TXT) {
                     std::string text;
-                    size_t i = 0;
-                    while (i < rec.rdata.size()) {
-                        uint8_t len = rec.rdata[i++];
-                        if (i + len > rec.rdata.size()) {
+                    size_t ti = 0;
+                    while (ti < rec.rdata.size()) {
+                        uint8_t len = rec.rdata[ti++];
+                        if (len > rec.rdata.size() - ti) {
                             throw std::runtime_error("parse/invalid-rdata");
                         }
                         if (!text.empty()) text.push_back(' ');
-                        text.append(reinterpret_cast<const char*>(rec.rdata.data() + i), len);
-                        i += len;
+                        text.append(reinterpret_cast<const char*>(rec.rdata.data() + ti), len);
+                        ti += len;
                     }
                     rec.value = text;
                 } else if (rec.type == kDnsTypeSvcb || rec.type == kDnsTypeHttps) {

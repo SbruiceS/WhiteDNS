@@ -242,7 +242,9 @@ void test_lin_ucb_gauss_jordan_and_contexts() {
         2.0, 0.5, 6.0
     };
     std::vector<double> inv;
-    assert(LinUcb::invert_matrix(mat, 3, inv));
+    const bool inv_ok = LinUcb::invert_matrix(mat, 3, inv);
+    (void)inv_ok;
+    assert(inv_ok);
     for (size_t r = 0; r < 3; ++r) {
         for (size_t c = 0; c < 3; ++c) {
             double dot = 0.0;
@@ -258,10 +260,14 @@ void test_lin_ucb_gauss_jordan_and_contexts() {
         1.0, 2.0,
         2.0, 4.0
     };
-    assert(!LinUcb::invert_matrix(singular, 2, inv));
+    const bool sing_ok = LinUcb::invert_matrix(singular, 2, inv);
+    (void)sing_ok;
+    assert(!sing_ok);
 
     // Non-square mismatch must fail gracefully
-    assert(!LinUcb::invert_matrix({1.0, 2.0, 3.0}, 2, inv));
+    const bool ns_ok = LinUcb::invert_matrix({1.0, 2.0, 3.0}, 2, inv);
+    (void)ns_ok;
+    assert(!ns_ok);
 
     // 2. Contextual linear bandit learning disjoint arm weights in R^3
     // True weights:

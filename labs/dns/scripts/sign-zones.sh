@@ -15,6 +15,18 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LAB_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 OUT_DIR="${LAB_DIR}/generated"
 
+safe_rm_out_dir() {
+    local target="${1:-}"
+    local expected="${LAB_DIR}/generated"
+    if [[ -z "${target}" || "${target}" == "/" || "${target}" == *".."* || "${target}" != "${expected}" ]]; then
+        echo "ERROR: Refusing unsafe rm target: '${target}'" >&2
+        exit 1
+    fi
+    rm -rf -- "${target}"
+}
+
+umask 077
+
 if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
     echo "Usage: $(basename "$0") [--clean]"
     echo "Generates offline DNSSEC fixtures under ${OUT_DIR}/."
@@ -22,7 +34,7 @@ if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
 fi
 
 if [[ "${1:-}" == "--clean" ]]; then
-    rm -rf "${OUT_DIR}"
+    safe_rm_out_dir "${OUT_DIR}"
     echo "Removed ${OUT_DIR}"
     exit 0
 fi
@@ -35,7 +47,7 @@ for tool in dnssec-keygen dnssec-signzone dnssec-dsfromkey; do
     fi
 done
 
-rm -rf "${OUT_DIR}"
+safe_rm_out_dir "${OUT_DIR}"
 mkdir -p "${OUT_DIR}/good" "${OUT_DIR}/broken" "${OUT_DIR}/mismatch"
 
 # 1. Cleanly signed good.whitedns.lab (active 30-day signature window)

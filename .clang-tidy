@@ -1,0 +1,25 @@
+---
+Checks: >
+  -*,
+  bugprone-*,
+  cert-*,
+  clang-analyzer-*,
+  cppcoreguidelines-init-variables,
+  cppcoreguidelines-avoid-goto,
+  security-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-implicit-widening-of-multiplication-result,
+  -bugprone-narrowing-conversions,
+  -bugprone-branch-clone,
+  -cert-dcl03-c,
+  -cert-err58-cpp,
+  -cert-msc30-c,
+  -cert-msc32-c,
+  -cert-msc50-cpp,
+  -cert-msc51-cpp
+WarningsAsErrors: ''
+HeaderFilterRegex: '^(include/whitedns/|src/)'
+FormatStyle: none
+CheckOptions:
+  - key: cert-str34-c.DiagnoseSignedUnsignedCharComparisons
+    value: 'false'

@@ -68,10 +68,21 @@ fn truncate_chars(input: &str, max_chars: usize) -> String {
 }
 
 fn csv_escape(field: &str) -> String {
-    if field.contains([',', '"', '\n', '\r']) {
-        let mut out = String::with_capacity(field.len() + 2);
+    // Neutralize spreadsheet formula injection (CWE-1236).
+    let needs_formula_guard = field
+        .chars()
+        .next()
+        .is_some_and(|ch| matches!(ch, '=' | '+' | '-' | '@' | '\t' | '\r'));
+    let guarded: std::borrow::Cow<'_, str> = if needs_formula_guard {
+        std::borrow::Cow::Owned(format!("'{field}"))
+    } else {
+        std::borrow::Cow::Borrowed(field)
+    };
+
+    if guarded.contains([',', '"', '\n', '\r']) {
+        let mut out = String::with_capacity(guarded.len() + 2);
         out.push('"');
-        for ch in field.chars() {
+        for ch in guarded.chars() {
             if ch == '"' {
                 out.push('"');
             }
@@ -80,7 +91,7 @@ fn csv_escape(field: &str) -> String {
         out.push('"');
         out
     } else {
-        field.to_string()
+        guarded.into_owned()
     }
 }
 
@@ -240,8 +251,9 @@ pub fn export_svg(
         let y1 = p1.y + ty;
 
         let pair_key = (e.src.min(e.dst), e.src.max(e.dst));
-        let idx_in_pair = *pair_seen.entry(pair_key).or_default();
-        *pair_seen.get_mut(&pair_key).unwrap() += 1;
+        let slot = pair_seen.entry(pair_key).or_default();
+        let idx_in_pair = *slot;
+        *slot += 1;
         let total_in_pair = pair_totals.get(&pair_key).copied().unwrap_or(1);
 
         let stroke_w = (0.9 + (e.effective_weight.clamp(0.1, 4.0) as f32) * 0.32).min(2.2);
@@ -517,6 +529,17 @@ mod tests {
         let edges_csv = export_edges_csv(&doc);
         assert!(edges_csv.contains("\"dns,live\""));
         assert!(edges_csv.contains("\"line1\nline\"\"2\"\"\""));
+    }
+
+    #[test]
+    fn csv_neutralizes_formula_injection() {
+        assert_eq!(csv_escape("=SUM(A1:A2)"), "'=SUM(A1:A2)");
+        assert_eq!(csv_escape("+cmd|' /C calc'!A0"), "'+cmd|' /C calc'!A0");
+        assert_eq!(csv_escape("-2+3"), "'-2+3");
+        assert_eq!(csv_escape("@SUM(1,2)"), "\"'@SUM(1,2)\"");
+        assert_eq!(csv_escape("\t=1+1"), "'\t=1+1");
+        assert_eq!(csv_escape("\r=1+1"), "\"'\r=1+1\"");
+        assert_eq!(csv_escape("normal.example.com"), "normal.example.com");
     }
 
     #[test]

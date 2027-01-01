@@ -13,13 +13,24 @@
 #   (Nexyora uses 172.31.240-242.0/24, clab-nexyora-*, and ports 5432/6379/4222/8222/8080.)
 #
 # Optional overrides: copy .env.example to .env and adjust image tags or ports.
+# Image digests: pin @sha256:<digest> via Dependabot/CI for immutable builds.
 
 name: whitedns-lab
 
+x-logging-defaults: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
-  # 1. Containerlab (Docker-outside-of-Docker) — auto-pulled on first run
+  # 1. Containerlab (Docker-outside-of-Docker) — auto-pulled on first run.
+  # Elevated privileges (privileged, host net/pid, docker.sock/netns) are
+  # inherently required by Containerlab to orchestrate sibling lab containers
+  # and wire veth pairs on isolated 172.31.250-254.0/24 networks; do not expose
+  # this container on untrusted hosts. Repo labs are mounted read-only.
   containerlab:
-    image: ${CLAB_IMAGE:-ghcr.io/srl-labs/clab:latest}
+    image: ${CLAB_IMAGE:-ghcr.io/srl-labs/clab:0.79.0}  # pin @sha256:<digest> via Dependabot/CI
     pull_policy: missing
     container_name: wd-containerlab
     hostname: wd-containerlab
@@ -27,28 +38,38 @@ services:
     privileged: true
     network_mode: host
     pid: host
-    working_dir: /workspace
+    mem_limit: 512m
+    cpus: "1.0"
+    pids_limit: 256
+    logging: *default-logging
+    working_dir: /labs
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - /var/run/netns:/var/run/netns
       - /etc/hosts:/etc/hosts
       - /var/lib/docker/containers:/var/lib/docker/containers
-      - ./:/workspace
+      - ./labs:/labs:ro
+      - ./labs/artifacts:/artifacts:rw
     entrypoint: ["/bin/sh", "-c"]
     command: ["exec sleep infinity"]
     stdin_open: true
     tty: true
 
-  # 2. Nokia SR Linux (license-less free container) — auto-pulled on first run
-  # Default tag 25.3.3 reuses an existing cached copy if present; override via SRLINUX_IMAGE.
+  # 2. Nokia SR Linux (license-less free container) — auto-pulled on first run.
+  # SR Linux requires privileged mode and root startup to initialize its NOS
+  # dataplane/netns inside the isolated 172.31.251.0/24 lab network.
   srlinux:
-    image: ${SRLINUX_IMAGE:-ghcr.io/nokia/srlinux:25.3.3}
+    image: ${SRLINUX_IMAGE:-ghcr.io/nokia/srlinux:25.3.3}  # pin @sha256:<digest> via Dependabot/CI
     pull_policy: missing
     container_name: wd-srlinux
     hostname: wd-srlinux
     restart: "no"
     privileged: true
     user: "0:0"
+    mem_limit: 4g
+    cpus: "2.0"
+    pids_limit: 1024
+    logging: *default-logging
     stdin_open: true
     tty: true
     command: ["sudo", "bash", "/opt/srlinux/bin/sr_linux"]
@@ -62,11 +83,31 @@ services:
 
   # 3. Authoritative lab DNS (BIND 9) serving RFC 5737 test zone whitedns.lab
   auth-dns:
-    image: ${BIND9_IMAGE:-internetsystemsconsortium/bind9:9.20}
+    image: ${BIND9_IMAGE:-internetsystemsconsortium/bind9:9.20}  # pin @sha256:<digest> via Dependabot/CI
     pull_policy: missing
     container_name: wd-auth-dns
     hostname: wd-auth-dns
     restart: "no"
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE, CHOWN, SETUID, SETGID]
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /var/cache/bind
+      - /var/run/named
+      - /run/named
+      - /tmp
+    mem_limit: 256m
+    cpus: "1.0"
+    pids_limit: 128
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD-SHELL", "dig @127.0.0.1 -p 53 whitedns.lab A +time=2 +tries=1 +short | grep -q ."]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
     ports:
       - "127.0.0.1:${WD_AUTH_DNS_PORT:-15353}:53/udp"
       - "127.0.0.1:${WD_AUTH_DNS_PORT:-15353}:53/tcp"
@@ -79,13 +120,34 @@ services:
 
   # 4. Validating recursive resolver (Unbound) forwarding whitedns.lab -> auth-dns
   resolver-dns:
-    image: ${UNBOUND_IMAGE:-mvance/unbound:1.22.0}
+    image: ${UNBOUND_IMAGE:-mvance/unbound:1.22.0}  # pin @sha256:<digest> via Dependabot/CI
     pull_policy: missing
     container_name: wd-resolver-dns
     hostname: wd-resolver-dns
     restart: "no"
     depends_on:
-      - auth-dns
+      auth-dns:
+        condition: service_healthy
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE, CHOWN, SETUID, SETGID]
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /opt/unbound/etc/unbound/var
+      - /var/run
+      - /run
+      - /tmp
+    mem_limit: 256m
+    cpus: "1.0"
+    pids_limit: 128
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD-SHELL", "drill @127.0.0.1 -p 53 whitedns.lab A >/dev/null 2>&1 || unbound-control status >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
     ports:
       - "127.0.0.1:${WD_RESOLVER_DNS_PORT:-15354}:53/udp"
       - "127.0.0.1:${WD_RESOLVER_DNS_PORT:-15354}:53/tcp"
@@ -97,12 +159,31 @@ services:
 
   # 5. Rogue / conflicting DNS responder (CoreDNS) for poison-gate disagreement tests
   rogue-dns:
-    image: ${COREDNS_IMAGE:-coredns/coredns:latest}
+    image: ${COREDNS_IMAGE:-coredns/coredns:1.15.0}  # pin @sha256:<digest> via Dependabot/CI
     pull_policy: missing
     container_name: wd-rogue-dns
     hostname: wd-rogue-dns
     restart: "no"
     command: ["-conf", "/etc/coredns/Corefile"]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 128m
+    cpus: "0.5"
+    pids_limit: 64
+    logging: *default-logging
+    healthcheck:
+      # CoreDNS uses a scratch image (no shell/dig); run -version inside container.
+      # External DNS liveness is verified via 127.0.0.1:15355 from host or wd-cli.
+      test: ["CMD", "/coredns", "-version"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
     ports:
       - "127.0.0.1:${WD_ROGUE_DNS_PORT:-15355}:53/udp"
       - "127.0.0.1:${WD_ROGUE_DNS_PORT:-15355}:53/tcp"
@@ -112,7 +193,7 @@ services:
       whitedns_lab:
         ipv4_address: 172.31.251.40
 
-  # 6. WhiteDNS CLI runner container built from the repository Dockerfile
+  # 6. WhiteDNS CLI runner container built from the repository Dockerfile (non-root UID 10001)
   whitedns:
     build:
       context: .
@@ -122,13 +203,26 @@ services:
     hostname: wd-cli
     restart: "no"
     depends_on:
-      - auth-dns
-      - resolver-dns
-      - rogue-dns
+      auth-dns:
+        condition: service_healthy
+      resolver-dns:
+        condition: service_healthy
+      rogue-dns:
+        condition: service_started
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 256m
+    cpus: "1.0"
+    pids_limit: 64
+    logging: *default-logging
     entrypoint: ["/bin/sh", "-c"]
-    command: ["sleep infinity"]
+    command: ["exec sleep infinity"]
     volumes:
-      - ./labs/artifacts:/artifacts
+      - ./labs/artifacts:/artifacts:rw
     networks:
       whitedns_lab:
         ipv4_address: 172.31.251.50

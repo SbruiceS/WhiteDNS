@@ -1,0 +1,12 @@
+# Safe cross-platform Cargo defaults for WhiteDNS Rust GUI.
+# CI and release scripts should always pass `--locked` to preserve Cargo.lock integrity.
+
+[net]
+retry = 3
+git-fetch-with-cli = false
+
+[term]
+color = "auto"
+
+[future-incompat-report]
+frequency = "always"

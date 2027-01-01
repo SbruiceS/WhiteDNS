@@ -13,7 +13,141 @@ use crate::runner::{
 use crate::theme::{ColorBy, Palette};
 use eframe::egui::{self, Align, Color32, Key, Layout, RichText, Rounding, Stroke, Vec2};
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const MAX_IO_BYTES: u64 = 32 * 1024 * 1024;
+static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// Strict external link check: allows `https://` URLs only (no `http://`, `javascript:`, `file://`).
+pub fn is_safe_external_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    if trimmed.is_empty() || trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return false;
+    }
+    let Some(rest) = trimmed.strip_prefix("https://") else {
+        return false;
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    !host.is_empty() && !host.starts_with('.') && !host.contains('@')
+}
+
+fn is_critical_system_path(path: &Path) -> bool {
+    let raw = path.to_string_lossy().replace('\\', "/").to_lowercase();
+    for prefix in [
+        "/etc/", "/bin/", "/sbin/", "/usr/", "/boot/", "/dev/", "/proc/", "/sys/",
+        "c:/windows/", "c:/program files/", "c:/program files (x86)/",
+    ] {
+        if raw.starts_with(prefix) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Validate a user-supplied file path for open (`must_exist = true`) or save (`must_exist = false`).
+pub fn validate_io_path(raw: &str, must_exist: bool) -> Result<PathBuf, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Path cannot be empty.".to_string());
+    }
+    if trimmed.contains('\0') || trimmed.chars().any(|c| c.is_control()) {
+        return Err("Path contains invalid control characters.".to_string());
+    }
+    let path = PathBuf::from(trimmed);
+    if must_exist {
+        let meta = fs::metadata(&path).map_err(|e| format!("Cannot access file: {e}"))?;
+        if !meta.is_file() {
+            return Err("Path is not a regular file.".to_string());
+        }
+        if meta.len() > MAX_IO_BYTES {
+            return Err(format!(
+                "File exceeds maximum allowed size ({} > {MAX_IO_BYTES} bytes).",
+                meta.len()
+            ));
+        }
+    } else {
+        if is_critical_system_path(&path) {
+            return Err("Refusing to write inside a critical system directory.".to_string());
+        }
+        if path.file_name().is_none() {
+            return Err("Destination path must include a file name.".to_string());
+        }
+        let parent = match path.parent() {
+            Some(p) if !p.as_os_str().is_empty() => p,
+            _ => Path::new("."),
+        };
+        if !parent.is_dir() {
+            return Err(format!(
+                "Parent directory does not exist: {}",
+                parent.display()
+            ));
+        }
+    }
+    Ok(path)
+}
+
+fn read_text_bounded(path: &Path) -> Result<String, String> {
+    let file = File::open(path).map_err(|e| format!("Read failed: {e}"))?;
+    let mut buf = Vec::new();
+    file.take(MAX_IO_BYTES + 1)
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("Read failed: {e}"))?;
+    if buf.len() as u64 > MAX_IO_BYTES {
+        return Err(format!(
+            "File exceeds maximum allowed size ({MAX_IO_BYTES} bytes)."
+        ));
+    }
+    String::from_utf8(buf).map_err(|e| format!("File is not valid UTF-8: {e}"))
+}
+
+fn write_atomic(path: &Path, content: &str) -> Result<(), String> {
+    let parent = match path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    };
+    let stem = path
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "export".to_string());
+    let pid = std::process::id();
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let seq = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let tmp_path = parent.join(format!(".{stem}.tmp-{pid}-{nanos}-{seq}"));
+
+    let mut opts = OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+
+    let mut file = opts
+        .open(&tmp_path)
+        .map_err(|e| format!("Failed to create temp file: {e}"))?;
+    if let Err(e) = file
+        .write_all(content.as_bytes())
+        .and_then(|_| file.sync_all())
+    {
+        drop(file);
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!("Write failed: {e}"));
+    }
+    drop(file);
+
+    if let Err(e) = fs::rename(&tmp_path, path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!("Atomic rename failed: {e}"));
+    }
+    Ok(())
+}
 
 const SAMPLE_ACCURE: &str = include_str!("../assets/accure_ai.json");
 const SAMPLE_AZURE: &str = include_str!("../assets/azure_ai.json");
@@ -418,16 +552,20 @@ impl WhiteDnsGuiApp {
         let Some(kind) = self.io_dialog else {
             return;
         };
-        let path = self.io_path_input.trim().to_string();
-        if path.is_empty() {
-            self.set_status("Path cannot be empty.", true);
-            return;
-        }
+        let raw_path = self.io_path_input.trim().to_string();
+        let must_exist = matches!(kind, IoDialogKind::OpenJson);
+        let validated_path = match validate_io_path(&raw_path, must_exist) {
+            Ok(p) => p,
+            Err(err) => {
+                self.set_status(err, true);
+                return;
+            }
+        };
+        let path_display = validated_path.display().to_string();
         let (vis_n, _) = self.visibility_masks();
         let res: Result<String, String> = match kind {
-            IoDialogKind::OpenJson => std::fs::read_to_string(&path)
-                .map_err(|e| format!("Read failed: {e}"))
-                .and_then(|txt| GraphDocument::parse_auto(&txt, &path))
+            IoDialogKind::OpenJson => read_text_bounded(&validated_path)
+                .and_then(|txt| GraphDocument::parse_auto(&txt, &path_display))
                 .map(|doc| {
                     let mode = if doc.nodes.len() > 60 {
                         LayoutMode::CommunityGrid
@@ -436,30 +574,26 @@ impl WhiteDnsGuiApp {
                     };
                     let run_a = doc.schema == "whitedns.knowledge_graph.v1";
                     self.load_document(doc, mode, run_a);
-                    format!("Opened {path}")
+                    format!("Opened {path_display}")
                 }),
             IoDialogKind::ExportSvg => {
-                let svg = export::export_svg(&self.doc, &self.layout.positions, &vis_n, self.dark_mode);
-                std::fs::write(&path, svg)
-                    .map(|_| format!("Exported SVG to {path}"))
-                    .map_err(|e| format!("Write failed: {e}"))
+                let svg =
+                    export::export_svg(&self.doc, &self.layout.positions, &vis_n, self.dark_mode);
+                write_atomic(&validated_path, &svg).map(|_| format!("Exported SVG to {path_display}"))
             }
             IoDialogKind::ExportJson => export::export_full_json(&self.doc).and_then(|txt| {
-                std::fs::write(&path, txt)
-                    .map(|_| format!("Exported JSON to {path}"))
-                    .map_err(|e| format!("Write failed: {e}"))
+                write_atomic(&validated_path, &txt)
+                    .map(|_| format!("Exported JSON to {path_display}"))
             }),
             IoDialogKind::ExportNodesCsv => {
                 let csv = export::export_nodes_csv(&self.doc);
-                std::fs::write(&path, csv)
-                    .map(|_| format!("Exported nodes CSV to {path}"))
-                    .map_err(|e| format!("Write failed: {e}"))
+                write_atomic(&validated_path, &csv)
+                    .map(|_| format!("Exported nodes CSV to {path_display}"))
             }
             IoDialogKind::ExportEdgesCsv => {
                 let csv = export::export_edges_csv(&self.doc);
-                std::fs::write(&path, csv)
-                    .map(|_| format!("Exported edges CSV to {path}"))
-                    .map_err(|e| format!("Write failed: {e}"))
+                write_atomic(&validated_path, &csv)
+                    .map(|_| format!("Exported edges CSV to {path_display}"))
             }
         };
         match res {
@@ -1016,7 +1150,15 @@ impl WhiteDnsGuiApp {
                 ui.label(RichText::new(format!("{k}: {v}")).size(11.5).color(palette.text));
             }
             if let Some(ref url) = n.url {
-                ui.hyperlink_to(RichText::new(url).size(11.0).color(palette.accent), url);
+                if is_safe_external_url(url) {
+                    ui.hyperlink_to(RichText::new(url).size(11.0).color(palette.accent), url);
+                } else {
+                    ui.label(
+                        RichText::new(format!("[blocked non-https link] {url}"))
+                            .size(10.5)
+                            .color(palette.muted),
+                    );
+                }
             }
         }
 
@@ -1853,5 +1995,33 @@ impl eframe::App for WhiteDnsGuiApp {
             });
 
         self.draw_io_modal(ctx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn url_scheme_validation_allows_https_only() {
+        assert!(is_safe_external_url("https://arxiv.org/abs/2310.03202"));
+        assert!(is_safe_external_url("https://example.com/path?a=1#frag"));
+        assert!(!is_safe_external_url("http://example.com"));
+        assert!(!is_safe_external_url("javascript:alert(1)"));
+        assert!(!is_safe_external_url("file:///etc/passwd"));
+        assert!(!is_safe_external_url("https://"));
+        assert!(!is_safe_external_url("https://user@example.com"));
+        assert!(!is_safe_external_url("https://example.com/bad\nurl"));
+        assert!(!is_safe_external_url(""));
+    }
+
+    #[test]
+    fn io_path_validation_rejects_unsafe_paths() {
+        assert!(validate_io_path("", false).is_err());
+        assert!(validate_io_path("foo\0bar.json", false).is_err());
+        assert!(validate_io_path("foo\nbar.json", false).is_err());
+        assert!(validate_io_path("/nonexistent_dir_xyz/out.json", false).is_err());
+        assert!(validate_io_path("/etc/passwd", false).is_err());
+        assert!(validate_io_path("graph.json", false).is_ok());
     }
 }

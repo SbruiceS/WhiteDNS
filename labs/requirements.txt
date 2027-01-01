@@ -1,0 +1,3 @@
+# Runtime dependency for labs/fabric/scripts/clab-graph.py (all other lab tools are stdlib-only).
+# Verified latest PyPI release tag (2025/2026); generate hash-pinned lock via pip-compile/uv in CI.
+PyYAML==6.0.5

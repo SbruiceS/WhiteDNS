@@ -1,4 +1,5 @@
 #include "whitedns/core/AutomationEngine.h"
+#include "whitedns/core/PathSafe.h"
 
 #include <algorithm>
 #include <cctype>
@@ -101,43 +102,6 @@ int finding_status_rank(const std::string& raw_status) {
     return 2;
 }
 
-bool match_ci_at(const std::string& text, size_t pos, const char* literal) {
-    size_t i = 0;
-    while (literal[i] != '\0') {
-        if (pos + i >= text.size()) return false;
-        unsigned char a = static_cast<unsigned char>(text[pos + i]);
-        unsigned char b = static_cast<unsigned char>(literal[i]);
-        if (std::tolower(a) != std::tolower(b)) return false;
-        ++i;
-    }
-    return true;
-}
-
-bool match_exact_at(const std::string& text, size_t pos, const char* literal) {
-    size_t i = 0;
-    while (literal[i] != '\0') {
-        if (pos + i >= text.size() || text[pos + i] != literal[i]) return false;
-        ++i;
-    }
-    return true;
-}
-
-bool is_word_char(char c) {
-    unsigned char uc = static_cast<unsigned char>(c);
-    return std::isalnum(uc) != 0 || c == '_';
-}
-
-bool is_kv_value_delimiter(char c) {
-    unsigned char uc = static_cast<unsigned char>(c);
-    return std::isspace(uc) != 0 || c == '&' || c == ';' || c == ',' ||
-           c == '"' || c == '\'' || c == ')' || c == ']' || c == '}';
-}
-
-bool is_token_body_char(char c, bool allow_hyphen) {
-    unsigned char uc = static_cast<unsigned char>(c);
-    return std::isalnum(uc) != 0 || c == '_' || (allow_hyphen && c == '-');
-}
-
 std::string json_escape(const std::string& input) {
     std::string out;
     out.reserve(input.size() + 8);
@@ -163,12 +127,6 @@ std::string json_escape(const std::string& input) {
         }
     }
     return out;
-}
-
-bool is_kv_boundary_before(const std::string& text, size_t pos) {
-    if (pos == 0) return true;
-    unsigned char prev = static_cast<unsigned char>(text[pos - 1]);
-    return std::isalnum(prev) == 0;
 }
 
 } // namespace
@@ -464,104 +422,7 @@ FindingDiffReport diff_audit_findings(const std::map<std::string, std::string>& 
 // ---------------------------------------------------------------------------
 
 std::string redact_secrets(const std::string& text) {
-    static constexpr const char* kKvKeys[] = {"token=", "api_key=", "password=", "secret="};
-    static constexpr size_t kKvLens[] = {6, 8, 9, 7};
-
-    std::string out;
-    out.reserve(text.size());
-
-    size_t i = 0;
-    while (i < text.size()) {
-        // 1. Bearer <credential>
-        if (match_ci_at(text, i, "bearer") &&
-            (i == 0 || !is_word_char(text[i - 1])) &&
-            i + 6 < text.size() &&
-            std::isspace(static_cast<unsigned char>(text[i + 6])) != 0) {
-            out.append(text, i, 6);
-            i += 6;
-            while (i < text.size() &&
-                   (text[i] == ' ' || text[i] == '\t')) {
-                out.push_back(text[i]);
-                ++i;
-            }
-            size_t tok_start = i;
-            while (i < text.size() && !is_kv_value_delimiter(text[i])) {
-                ++i;
-            }
-            if (i > tok_start) {
-                out += "[REDACTED]";
-            }
-            continue;
-        }
-
-        // 2. Key-value secret pairs: token=, api_key=, password=, secret=
-        bool matched_kv = false;
-        if (is_kv_boundary_before(text, i)) {
-            for (size_t k = 0; k < 4; ++k) {
-                if (match_ci_at(text, i, kKvKeys[k])) {
-                    out.append(text, i, kKvLens[k]);
-                    i += kKvLens[k];
-                    // Handle optional quote wrapper: token="value" or token='value'
-                    if (i < text.size() && (text[i] == '"' || text[i] == '\'')) {
-                        char quote = text[i];
-                        out.push_back(quote);
-                        ++i;
-                        size_t val_start = i;
-                        while (i < text.size() && text[i] != quote) {
-                            ++i;
-                        }
-                        if (i > val_start) {
-                            out += "[REDACTED]";
-                        }
-                        if (i < text.size() && text[i] == quote) {
-                            out.push_back(quote);
-                            ++i;
-                        }
-                    } else {
-                        size_t val_start = i;
-                        while (i < text.size() && !is_kv_value_delimiter(text[i])) {
-                            ++i;
-                        }
-                        if (i > val_start) {
-                            out += "[REDACTED]";
-                        }
-                    }
-                    matched_kv = true;
-                    break;
-                }
-            }
-        }
-        if (matched_kv) {
-            continue;
-        }
-
-        // 3. Prefixed tokens: ghp_..., gho_..., sk-...
-        if (i == 0 || !is_word_char(text[i - 1])) {
-            if ((match_exact_at(text, i, "ghp_") || match_exact_at(text, i, "gho_")) &&
-                i + 4 < text.size() && is_token_body_char(text[i + 4], false)) {
-                i += 4;
-                while (i < text.size() && is_token_body_char(text[i], false)) {
-                    ++i;
-                }
-                out += "[REDACTED]";
-                continue;
-            }
-            if (match_exact_at(text, i, "sk-") &&
-                i + 3 < text.size() && is_token_body_char(text[i + 3], true)) {
-                i += 3;
-                while (i < text.size() && is_token_body_char(text[i], true)) {
-                    ++i;
-                }
-                out += "[REDACTED]";
-                continue;
-            }
-        }
-
-        out.push_back(text[i]);
-        ++i;
-    }
-
-    return out;
+    return redact_secrets_strict(text);
 }
 
 std::string build_automation_event_json(const AutomationEvent& ev) {

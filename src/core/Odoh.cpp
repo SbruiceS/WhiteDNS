@@ -1,8 +1,10 @@
 #include "whitedns/core/Odoh.h"
 
+#include "whitedns/core/TlsVerify.h"
 #include "whitedns/core/Wire.h"
 
 #include <algorithm>
+#include <climits>
 #include <cstdlib>
 #include <cstring>
 #include <iomanip>
@@ -42,6 +44,7 @@ void wu16(std::vector<uint8_t>& o, uint16_t v) {
 }
 
 void wvec(std::vector<uint8_t>& o, const std::vector<uint8_t>& v) {
+    if (v.size() > 65535u) throw std::length_error("odoh/vector-too-large");
     wu16(o, static_cast<uint16_t>(v.size()));
     o.insert(o.end(), v.begin(), v.end());
 }
@@ -49,9 +52,13 @@ void wvec(std::vector<uint8_t>& o, const std::vector<uint8_t>& v) {
 #ifdef WHITEDNS_HAVE_OPENSSL
 
 std::vector<uint8_t> hmac_sha256(const std::vector<uint8_t>& key, const std::vector<uint8_t>& data) {
+    if (key.size() > static_cast<size_t>(INT_MAX)) throw std::length_error("odoh/hmac-key-too-large");
     unsigned int len = 0;
     std::vector<uint8_t> out(EVP_MAX_MD_SIZE);
-    HMAC(EVP_sha256(), key.data(), static_cast<int>(key.size()), data.data(), data.size(), out.data(), &len);
+    if (!HMAC(EVP_sha256(), key.data(), static_cast<int>(key.size()),
+              data.data(), data.size(), out.data(), &len)) {
+        throw std::runtime_error("odoh/hmac-fail");
+    }
     out.resize(len);
     return out;
 }
@@ -63,6 +70,8 @@ std::vector<uint8_t> hkdf_extract(const std::vector<uint8_t>& salt, const std::v
 }
 
 std::vector<uint8_t> hkdf_expand(const std::vector<uint8_t>& prk, const std::vector<uint8_t>& info, size_t l) {
+    // RFC 5869 §2.3: L <= 255 * HashLen (SHA-256 HashLen = 32).
+    if (l > 255u * 32u) throw std::length_error("odoh/hkdf-length-exceeded");
     std::vector<uint8_t> out, t;
     uint8_t counter = 1;
     while (out.size() < l) {
@@ -191,6 +200,11 @@ std::vector<uint8_t> xor_nonce(const std::vector<uint8_t>& base, uint64_t seq) {
 
 bool aead_seal(const std::vector<uint8_t>& key, const std::vector<uint8_t>& nonce,
                const std::vector<uint8_t>& aad, const std::vector<uint8_t>& pt, std::vector<uint8_t>& ct) {
+    if (nonce.size() > static_cast<size_t>(INT_MAX) ||
+        aad.size() > static_cast<size_t>(INT_MAX) ||
+        pt.size() > static_cast<size_t>(INT_MAX - 16)) {
+        return false;
+    }
     EVP_CIPHER_CTX* c = EVP_CIPHER_CTX_new();
     if (!c) return false;
     int ok = EVP_EncryptInit_ex(c, EVP_aes_128_gcm(), nullptr, nullptr, nullptr) == 1 &&
@@ -212,7 +226,12 @@ bool aead_seal(const std::vector<uint8_t>& key, const std::vector<uint8_t>& nonc
 
 bool aead_open(const std::vector<uint8_t>& key, const std::vector<uint8_t>& nonce,
                const std::vector<uint8_t>& aad, const std::vector<uint8_t>& ct, std::vector<uint8_t>& pt) {
-    if (ct.size() < 16) return false;
+    if (ct.size() < 16 ||
+        nonce.size() > static_cast<size_t>(INT_MAX) ||
+        aad.size() > static_cast<size_t>(INT_MAX) ||
+        ct.size() - 16 > static_cast<size_t>(INT_MAX)) {
+        return false;
+    }
     EVP_CIPHER_CTX* c = EVP_CIPHER_CTX_new();
     if (!c) return false;
     const uint8_t* tag = ct.data() + ct.size() - 16;
@@ -250,42 +269,63 @@ HttpResult https_exchange(const std::string& host, const std::string& path, cons
                           const std::string& content_type, const std::vector<uint8_t>& body,
                           bool hide_sni = true) {
     HttpResult out;
+    if (tls::has_ctl_or_crlf(host) || tls::has_ctl_or_crlf(path) ||
+        tls::has_ctl_or_crlf(method) || tls::has_ctl_or_crlf(content_type)) {
+        out.error = "odoh/invalid-request";
+        return out;
+    }
+    if (!tls::validate_url_target("https://" + host + path, false, &out.error)) {
+        return out;
+    }
     std::string dial = host;
     if (host == "odoh-relay.edgecompute.app") dial = "151.101.1.51";
     else if (host == "odoh-relay.numa.rs") dial = "178.104.229.30";
     else if (host == "odoh.cloudflare-dns.com") dial = "162.159.62.1";
     addrinfo hints{};
     hints.ai_socktype = SOCK_STREAM;
-    hints.ai_family = AF_INET;
+    hints.ai_family = AF_UNSPEC;
     addrinfo* res = nullptr;
     if (getaddrinfo(dial.c_str(), "443", &hints, &res) != 0) {
         out.error = "odoh/resolve";
         return out;
     }
-    int sock = -1;
+    tls::SocketFd sock = tls::kInvalidSocketFd;
     for (addrinfo* ai = res; ai; ai = ai->ai_next) {
-        sock = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
-        if (sock < 0) continue;
-        if (connect(sock, ai->ai_addr, static_cast<int>(ai->ai_addrlen)) == 0) break;
-        close(sock);
-        sock = -1;
+        if (!tls::is_sockaddr_allowed(ai->ai_addr, false)) continue;
+        sock = tls::connect_nonblocking_with_timeout(
+            ai->ai_addr, ai->ai_addrlen, ai->ai_family, ai->ai_socktype, ai->ai_protocol,
+            tls::kDefaultNetTimeoutMs);
+        if (sock != tls::kInvalidSocketFd) break;
     }
     freeaddrinfo(res);
-    if (sock < 0) {
+    if (sock == tls::kInvalidSocketFd) {
         out.error = "odoh/connect";
         return out;
     }
     SSL_CTX* sctx = SSL_CTX_new(TLS_client_method());
-    // Access network must not see the ODoH hostname in SNI. Cert check stays on.
-    SSL_CTX_set_default_verify_paths(sctx);
+    if (!sctx || !tls::configure_strict_tls_ctx(sctx)) {
+        if (sctx) SSL_CTX_free(sctx);
+        tls::close_socket_fd(sock);
+        out.error = "odoh/tls-ctx";
+        return out;
+    }
     SSL* ssl = SSL_new(sctx);
-    if (!hide_sni) SSL_set_tlsext_host_name(ssl, host.c_str());
-    SSL_set_fd(ssl, sock);
-    if (SSL_connect(ssl) != 1) {
+    // Access network must not see the ODoH hostname in SNI when hide_sni is true.
+    // Peer certificate AND hostname verification stay strictly enforced.
+    if (!ssl || !tls::configure_tls_host_verify(ssl, host, !hide_sni) ||
+        SSL_set_fd(ssl, static_cast<int>(sock)) != 1) {
+        if (ssl) SSL_free(ssl);
+        SSL_CTX_free(sctx);
+        tls::close_socket_fd(sock);
+        out.error = "odoh/tls-setup";
+        return out;
+    }
+    if (!tls::ssl_connect_with_timeout(ssl, sock, tls::kDefaultNetTimeoutMs) ||
+        !tls::verify_tls_post_handshake(ssl)) {
         SSL_free(ssl);
         SSL_CTX_free(sctx);
-        close(sock);
-        if (hide_sni) return https_exchange(host, path, method, content_type, body, false);
+        tls::close_socket_fd(sock);
+        // Never silently downgrade hide_sni on TLS failure (privacy leak).
         out.error = "odoh/tls";
         return out;
     }
@@ -299,27 +339,31 @@ HttpResult https_exchange(const std::string& host, const std::string& path, cons
         req << "\r\n";
     }
     std::string hs = req.str();
-    SSL_write(ssl, hs.data(), static_cast<int>(hs.size()));
-    if (method == "POST" && !body.empty()) SSL_write(ssl, body.data(), static_cast<int>(body.size()));
-    std::string buf;
-    char chunk[2048];
-    for (int i = 0; i < 64; ++i) {
-        int n = SSL_read(ssl, chunk, sizeof(chunk));
-        if (n <= 0) break;
-        buf.append(chunk, static_cast<size_t>(n));
+    bool wrote = tls::ssl_write_all_with_timeout(ssl, sock, hs.data(), hs.size(), tls::kDefaultNetTimeoutMs);
+    if (wrote && method == "POST" && !body.empty()) {
+        wrote = tls::ssl_write_all_with_timeout(ssl, sock, body.data(), body.size(), tls::kDefaultNetTimeoutMs);
     }
+    if (!wrote) {
+        SSL_free(ssl);
+        SSL_CTX_free(sctx);
+        tls::close_socket_fd(sock);
+        out.error = "odoh/write";
+        return out;
+    }
+
+    std::string resp_headers;
+    std::string http_err;
+    bool ok = tls::read_http_response_ssl(
+        ssl, sock, tls::kDefaultNetTimeoutMs,
+        tls::kMaxHttpHeaderBytes, tls::kMaxHttpBodyBytes,
+        true, out.status, resp_headers, out.body, http_err);
     SSL_shutdown(ssl);
     SSL_free(ssl);
     SSL_CTX_free(sctx);
-    close(sock);
-    auto line_end = buf.find("\r\n");
-    if (line_end != std::string::npos) {
-        auto sp = buf.find(' ');
-        if (sp != std::string::npos) out.status = std::atoi(buf.c_str() + sp + 1);
+    tls::close_socket_fd(sock);
+    if (!ok) {
+        out.error = http_err.empty() ? "odoh/http" : ("odoh/" + http_err);
     }
-    auto pos = buf.find("\r\n\r\n");
-    if (pos != std::string::npos) out.body = buf.substr(pos + 4);
-    else out.error = "odoh/http";
     return out;
 }
 #else
@@ -375,11 +419,16 @@ std::vector<OdohConfig> parse_odoh_configs(const std::vector<uint8_t>& wire) {
 
 bool fetch_odoh_configs(const std::string& host, std::vector<OdohConfig>& out, std::string& error) {
 #ifndef WHITEDNS_HAVE_OPENSSL
+    (void)host;
+    (void)out;
     error = "odoh/no-openssl";
     return false;
 #else
+    if (!tls::validate_url_target("https://" + host + "/.well-known/odohconfigs", false, &error)) {
+        return false;
+    }
     auto http = https_exchange(host, "/.well-known/odohconfigs", "GET", "", {});
-    if (http.body.empty()) {
+    if (http.status < 200 || http.status >= 300 || http.body.empty()) {
         error = http.error.empty() ? "odoh/config-empty" : http.error;
         return false;
     }
@@ -401,6 +450,12 @@ bool odoh_encrypt_query(const OdohConfig& cfg,
                         std::vector<uint8_t>& q_plain_out,
                         std::string& error) {
 #ifndef WHITEDNS_HAVE_OPENSSL
+    (void)cfg;
+    (void)dns_query;
+    (void)message_out;
+    (void)enc_out;
+    (void)exporter_secret_out;
+    (void)q_plain_out;
     error = "odoh/no-openssl";
     return false;
 #else
@@ -449,6 +504,8 @@ OdohResult odoh_lookup(const std::string& qname,
     r.target = target_host.empty() ? "odoh.cloudflare-dns.com" : target_host;
     r.proxy = proxy_url_template;
 #ifndef WHITEDNS_HAVE_OPENSSL
+    (void)qname;
+    (void)qtype;
     r.error = "odoh/no-openssl";
     return r;
 #else
@@ -498,17 +555,22 @@ OdohResult odoh_lookup(const std::string& qname,
                 if (p != std::string::npos) url.replace(p, token.size(), value);
             };
             replace("{?targethost,targetpath}",
-                    "?targethost=" + r.target + "&targetpath=%2Fdns-query");
-            replace("{targethost}", r.target);
+                    "?targethost=" + tls::url_encode_component(r.target) + "&targetpath=%2Fdns-query");
+            replace("{targethost}", tls::url_encode_component(r.target));
             replace("{targetpath}", "dns-query");
-            auto scheme = url.find("://");
-            auto slash = url.find('/', scheme == std::string::npos ? 0 : scheme + 3);
-            if (scheme != std::string::npos) {
-                host = url.substr(scheme + 3, slash == std::string::npos ? std::string::npos : slash - scheme - 3);
-                path = slash == std::string::npos ? "/" : url.substr(slash);
-                via_proxy = true;
-                r.proxy = url;
+            std::string ssrf_err;
+            if (!tls::validate_url_target(url, false, &ssrf_err)) {
+                r.error = ssrf_err + "@" + tmpl;
+                continue;
             }
+            std::string scheme;
+            int port = 443;
+            if (!tls::parse_url_parts(url, scheme, host, port, path) || scheme != "https" || port != 443) {
+                r.error = "odoh/bad-relay-url";
+                continue;
+            }
+            via_proxy = true;
+            r.proxy = url;
         } else {
             r.proxy.clear();
         }

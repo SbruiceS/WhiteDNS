@@ -1,0 +1,80 @@
+groups:
+  - name: whitedns.rules
+    interval: 30s
+    rules:
+      - alert: WhiteDnsDegradedPersistent
+        expr: whitedns_posture == 2
+        for: 15m
+        labels:
+          severity: warning
+          component: whitedns
+        annotations:
+          summary: "WhiteDNS posture degraded for {{ $labels.domain }}"
+          description: >-
+            whitedns_posture has remained at 2 (degraded) for at least 15 minutes
+            on {{ $labels.domain }}. Review whitedns_fault_score and whitedns_findings
+            for warning/inconclusive checks before taking remediation action.
+          runbook: "docs/MONITORING.md"
+
+      - alert: WhiteDnsExposedCritical
+        expr: whitedns_posture == 3
+        for: 5m
+        labels:
+          severity: critical
+          component: whitedns
+        annotations:
+          summary: "WhiteDNS posture EXPOSED for {{ $labels.domain }}"
+          description: >-
+            whitedns_posture has reported 3 (exposed) for 5 minutes on
+            {{ $labels.domain }}. Verify all three confirmation gates and
+            evidence_sha256 before triggering SOAR containment.
+          runbook: "docs/MONITORING.md"
+
+      - alert: WhiteDnsScanStale
+        expr: |
+          (time() - whitedns_scan_last_success_timestamp_seconds > 1800)
+          or absent(whitedns_scan_last_success_timestamp_seconds)
+        for: 5m
+        labels:
+          severity: warning
+          component: whitedns-scheduler
+        annotations:
+          summary: "WhiteDNS scan data is stale"
+          description: >-
+            No successful WhiteDNS scan timestamp has been recorded in the last
+            30 minutes (or the metric is absent). Inspect scheduled scan jobs,
+            resolver connectivity, and CLI exit codes.
+          runbook: "docs/MONITORING.md"
+
+      - alert: WhiteDnsAuditChainBreak
+        expr: whitedns_audit_chain_valid == 0
+        for: 1m
+        labels:
+          severity: critical
+          component: whitedns-audit
+        annotations:
+          summary: "WhiteDNS audit hash-chain integrity failure"
+          description: >-
+            Audit log hash-chain verification reported an invalid link on
+            stream {{ $labels.stream }}. Halt automated SOAR enforcement,
+            preserve the JSONL file for forensics, and investigate tampering.
+          runbook: "docs/MONITORING.md"
+
+      - alert: WhiteDnsHighTimeoutRate
+        expr: |
+          (
+            sum by (domain) (rate(whitedns_probe_timeout_total[10m]))
+            /
+            clamp_min(sum by (domain) (rate(whitedns_probe_total[10m])), 0.001)
+          ) > 0.10
+        for: 10m
+        labels:
+          severity: warning
+          component: whitedns-probes
+        annotations:
+          summary: "High DNS/TLS probe timeout rate for {{ $labels.domain }}"
+          description: >-
+            Over 10% of WhiteDNS probes have timed out over the past 10 minutes
+            for {{ $labels.domain }}. Timed-out probes are INCONCLUSIVE (never
+            clean); check resolver reachability, firewall rules, and rate limits.
+          runbook: "docs/MONITORING.md"

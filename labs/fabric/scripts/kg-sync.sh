@@ -59,6 +59,17 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+DOMAIN_RE='^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.?$'
+IPV4_RE='^[0-9]{1,3}(\.[0-9]{1,3}){3}$'
+if ! [[ "$DOMAIN" =~ $DOMAIN_RE ]]; then
+  echo "Invalid --domain value: $DOMAIN" >&2
+  exit 2
+fi
+if ! [[ "$RESOLVER" =~ $IPV4_RE ]]; then
+  echo "Invalid --resolver IPv4 address: $RESOLVER" >&2
+  exit 2
+fi
+
 KG_JSON="${OUT_DIR}/phase2_kg_live.json"
 STIX_JSON="${OUT_DIR}/phase2_kg_stix.json"
 TUNNEL_TXT="${OUT_DIR}/phase2_tunnel_scan.txt"
@@ -80,24 +91,30 @@ EOF
 
 write_fixture_kg() {
   mkdir -p "$OUT_DIR"
-  cat > "$KG_JSON" <<EOF
-{
-  "schema": "whitedns-kg-lab-fixture-v1",
-  "topology": "whitedns-p2-fabric",
-  "prefix": "wdlab2",
-  "domain": "${DOMAIN}",
-  "anycast_vip": "${RESOLVER}",
-  "notes": "RFC 5737 / .lab fixture fallback generated because live lab or whitedns binary was unavailable.",
-  "nodes": [
-    {"id": "domain:${DOMAIN}", "kind": "domain"},
-    {"id": "vip:${RESOLVER}", "kind": "anycast_resolver", "asns": [65101, 65102]},
-    {"id": "asn:65999", "kind": "rogue_candidate", "hijack_active": false}
-  ],
-  "edges": [
-    {"src": "domain:${DOMAIN}", "dst": "vip:${RESOLVER}", "rel": "resolved_via"}
-  ]
+  python3 - "$DOMAIN" "$RESOLVER" "$KG_JSON" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+domain, resolver, out_path = sys.argv[1], sys.argv[2], sys.argv[3]
+doc = {
+    "schema": "whitedns-kg-lab-fixture-v1",
+    "topology": "whitedns-p2-fabric",
+    "prefix": "wdlab2",
+    "domain": domain,
+    "anycast_vip": resolver,
+    "notes": "RFC 5737 / .lab fixture fallback generated because live lab or whitedns binary was unavailable.",
+    "nodes": [
+        {"id": f"domain:{domain}", "kind": "domain"},
+        {"id": f"vip:{resolver}", "kind": "anycast_resolver", "asns": [65101, 65102]},
+        {"id": "asn:65999", "kind": "rogue_candidate", "hijack_active": False},
+    ],
+    "edges": [
+        {"src": f"domain:{domain}", "dst": f"vip:{resolver}", "rel": "resolved_via"},
+    ],
 }
-EOF
+Path(out_path).write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+PY
 }
 
 print_gui_instructions() {
