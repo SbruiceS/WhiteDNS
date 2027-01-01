@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import dataclasses
 import datetime as dt
 import hashlib
@@ -711,10 +712,8 @@ def atomic_write_text(path: str | Path, content: str) -> None:
             os.fsync(fh.fileno())
         os.replace(tmp_name, target)
     except Exception:
-        try:
+        with contextlib.suppress(OSError):
             os.unlink(tmp_name)
-        except OSError:
-            pass
         raise
 
 
@@ -734,10 +733,8 @@ def append_audit_log(
     if hasattr(os, "fchmod"):
         os.fchmod(fd, 0o600)
     else:
-        try:
+        with contextlib.suppress(OSError):
             os.chmod(log_path, 0o600)
-        except OSError:
-            pass
 
     ts = format_utc(now_utc or utc_now())
     entries: list[dict[str, Any]] = []
@@ -1069,12 +1066,11 @@ def push_srlinux_jsonrpc(
     if scheme not in ("http", "https") or not host:
         raise ValueError(f"Invalid SR Linux endpoint URL: {sanitize_display(endpoint)}")
 
-    if scheme == "http" and not _is_loopback_host(host):
-        if not (allow_insecure_http_lab and _is_rfc1918_ip(host)):
-            raise ValueError(
-                "Refusing to send HTTP Basic Auth over plaintext http:// to non-loopback host "
-                f"{sanitize_display(host)}; use https:// or explicit RFC 1918 lab flag"
-            )
+    if scheme == "http" and not _is_loopback_host(host) and not (allow_insecure_http_lab and _is_rfc1918_ip(host)):
+        raise ValueError(
+            "Refusing to send HTTP Basic Auth over plaintext http:// to non-loopback host "
+            f"{sanitize_display(host)}; use https:// or explicit RFC 1918 lab flag"
+        )
 
     if insecure_lab_tls and not _is_rfc1918_ip(host):
         raise ValueError(
@@ -1086,9 +1082,9 @@ def push_srlinux_jsonrpc(
     if not user or not secret:
         raise RuntimeError("Missing SRL_USERNAME or SRL_PASSWORD environment variables")
 
-    token = base64.b64encode(f"{user}:{secret}".encode("utf-8")).decode("ascii")
+    token = base64.b64encode(f"{user}:{secret}".encode()).decode("ascii")
     body = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(
+    req = urllib.request.Request(  # noqa: S310  # scheme validated above to http/https only
         endpoint,
         data=body,
         method="POST",

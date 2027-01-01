@@ -426,11 +426,8 @@ fn layout_hierarchical_dns(doc: &GraphDocument) -> Vec<Pos2> {
             continue;
         }
         if !y_rank.is_empty() && col.len() > 1 {
-            let fallback: BTreeMap<usize, usize> = col
-                .iter()
-                .enumerate()
-                .map(|(pos, &id)| (id, pos))
-                .collect();
+            let fallback: BTreeMap<usize, usize> =
+                col.iter().enumerate().map(|(pos, &id)| (id, pos)).collect();
             col.sort_by(|&a, &b| {
                 let avg_a = neighbor_avg_y(a, &adj, &y_rank);
                 let avg_b = neighbor_avg_y(b, &adj, &y_rank);
@@ -682,7 +679,10 @@ fn layout_community_grid(doc: &GraphDocument) -> Vec<Pos2> {
                 let phase = -PI * 0.5 + if ring_no % 2 == 0 { 0.25 } else { 0.0 };
                 for (k, &node_id) in slice.iter().enumerate() {
                     let theta = phase + TAU * (k as f32) / (slice.len() as f32);
-                    local.push((node_id, Pos2::new(radius * theta.cos(), radius * theta.sin())));
+                    local.push((
+                        node_id,
+                        Pos2::new(radius * theta.cos(), radius * theta.sin()),
+                    ));
                 }
                 idx = end;
                 ring_no += 1;
@@ -708,7 +708,8 @@ fn layout_community_grid(doc: &GraphDocument) -> Vec<Pos2> {
     }
 
     const CLUSTER_GAP: f32 = 88.0;
-    let total_w: f32 = col_widths.iter().sum::<f32>() + CLUSTER_GAP * (cols.saturating_sub(1) as f32);
+    let total_w: f32 =
+        col_widths.iter().sum::<f32>() + CLUSTER_GAP * (cols.saturating_sub(1) as f32);
     let total_h: f32 =
         row_heights.iter().sum::<f32>() + CLUSTER_GAP * (rows.saturating_sub(1) as f32);
 
@@ -792,7 +793,11 @@ fn build_undirected_adj(doc: &GraphDocument) -> Vec<Vec<usize>> {
     adj
 }
 
-fn neighbor_avg_y(node_id: usize, adj: &[Vec<usize>], y_rank: &BTreeMap<usize, f32>) -> Option<f32> {
+fn neighbor_avg_y(
+    node_id: usize,
+    adj: &[Vec<usize>],
+    y_rank: &BTreeMap<usize, f32>,
+) -> Option<f32> {
     let mut sum = 0.0_f32;
     let mut count = 0usize;
     for &nb in &adj[node_id] {
@@ -886,7 +891,13 @@ mod tests {
     use crate::model::{GraphEdge, GraphNode};
     use std::collections::BTreeMap;
 
-    fn make_node(id: usize, node_type: &str, key: &str, community: i32, pagerank: f64) -> GraphNode {
+    fn make_node(
+        id: usize,
+        node_type: &str,
+        key: &str,
+        community: i32,
+        pagerank: f64,
+    ) -> GraphNode {
         GraphNode {
             id,
             node_type: node_type.to_string(),
@@ -970,8 +981,13 @@ mod tests {
         for i in 0..node_count {
             let comm = (i / 18) as i32;
             let ty = types[i % types.len()];
-            doc.nodes
-                .push(make_node(i, ty, &format!("node-{i}"), comm, 1.0 / node_count as f64));
+            doc.nodes.push(make_node(
+                i,
+                ty,
+                &format!("node-{i}"),
+                comm,
+                1.0 / node_count as f64,
+            ));
         }
         for i in 1..node_count {
             let parent = (i / 18) * 18;
@@ -994,15 +1010,31 @@ mod tests {
             let a = LayoutState::new(&doc, mode);
             let b = LayoutState::new(&doc, mode);
             assert_eq!(a.positions.len(), doc.nodes.len());
-            assert_eq!(a.positions, b.positions, "mode {mode:?} must be deterministic");
+            assert_eq!(
+                a.positions, b.positions,
+                "mode {mode:?} must be deterministic"
+            );
 
             for &p in &a.positions {
-                assert!(p.x.is_finite() && p.y.is_finite(), "non-finite pos in {mode:?}: {p:?}");
+                assert!(
+                    p.x.is_finite() && p.y.is_finite(),
+                    "non-finite pos in {mode:?}: {p:?}"
+                );
             }
 
-            let rect = a.bounds(&vis).expect("bounds should exist for non-empty visible graph");
-            assert!(rect.width() > 50.0, "degenerate width in {mode:?}: {}", rect.width());
-            assert!(rect.height() > 50.0, "degenerate height in {mode:?}: {}", rect.height());
+            let rect = a
+                .bounds(&vis)
+                .expect("bounds should exist for non-empty visible graph");
+            assert!(
+                rect.width() > 50.0,
+                "degenerate width in {mode:?}: {}",
+                rect.width()
+            );
+            assert!(
+                rect.height() > 50.0,
+                "degenerate height in {mode:?}: {}",
+                rect.height()
+            );
         }
     }
 
@@ -1022,15 +1054,23 @@ mod tests {
             st_b.step_force(&doc, 1.0 / 60.0);
         }
 
-        assert!(st_a.is_settled(), "force layout should settle within 600 steps (temp={})", st_a.temperature);
+        assert!(
+            st_a.is_settled(),
+            "force layout should settle within 600 steps (temp={})",
+            st_a.temperature
+        );
         assert!(last_disp <= st_a.params.max_step);
-        assert_eq!(st_a.positions, st_b.positions, "force stepping must be deterministic");
+        assert_eq!(
+            st_a.positions, st_b.positions,
+            "force stepping must be deterministic"
+        );
 
         for i in 0..doc.nodes.len() {
             assert!(is_finite_pos(st_a.positions[i]));
             for j in (i + 1)..doc.nodes.len() {
                 let d = (st_a.positions[i] - st_a.positions[j]).length();
-                let min_expected = node_visual_radius(&doc.nodes[i]) + node_visual_radius(&doc.nodes[j]);
+                let min_expected =
+                    node_visual_radius(&doc.nodes[i]) + node_visual_radius(&doc.nodes[j]);
                 assert!(
                     d >= min_expected * 0.9,
                     "nodes {i} and {j} overlap too closely: d={d}, min={min_expected}"
@@ -1049,13 +1089,22 @@ mod tests {
 
         for _ in 0..25 {
             state.step_force(&doc, 1.0 / 60.0);
-            assert_eq!(state.positions[1], anchor, "pinned node moved during step_force");
+            assert_eq!(
+                state.positions[1], anchor,
+                "pinned node moved during step_force"
+            );
             assert_eq!(state.velocities[1], Vec2::ZERO);
         }
 
         state.apply_mode(&doc, LayoutMode::Circular);
-        assert_eq!(state.positions[1], anchor, "pinned node moved during apply_mode");
-        assert!(state.is_settled(), "static layout mode should report settled");
+        assert_eq!(
+            state.positions[1], anchor,
+            "pinned node moved during apply_mode"
+        );
+        assert!(
+            state.is_settled(),
+            "static layout mode should report settled"
+        );
 
         state.unpin_all();
         assert!(state.pinned.iter().all(|&p| !p));
@@ -1077,7 +1126,9 @@ mod tests {
 
         let mut single_vis = vec![false; doc.nodes.len()];
         single_vis[4] = true;
-        let single_rect = state.bounds(&single_vis).expect("single visible node bounds");
+        let single_rect = state
+            .bounds(&single_vis)
+            .expect("single visible node bounds");
         assert_eq!(single_rect.min, state.positions[4]);
         assert_eq!(single_rect.max, state.positions[4]);
 
@@ -1089,7 +1140,9 @@ mod tests {
     fn empty_and_single_node_graphs_are_safe() {
         let empty = GraphDocument::empty("empty");
         let mut single = GraphDocument::empty("single");
-        single.nodes.push(make_node(0, "Domain", "solo.test", 0, 1.0));
+        single
+            .nodes
+            .push(make_node(0, "Domain", "solo.test", 0, 1.0));
 
         for mode in LayoutMode::ALL {
             let mut se = LayoutState::new(&empty, mode);
@@ -1141,7 +1194,10 @@ mod tests {
                 }
             }
             for &p in &st.positions {
-                assert!(is_finite_pos(p), "non-finite coord in {mode:?} on 250-node graph");
+                assert!(
+                    is_finite_pos(p),
+                    "non-finite coord in {mode:?} on 250-node graph"
+                );
             }
             let rect = st.bounds(&vis).expect("bounds for 250 nodes");
             assert!(rect.width() > 300.0 && rect.height() > 300.0);

@@ -219,7 +219,10 @@ impl GraphDocument {
         let mut doc = Self::empty(fallback_title);
         doc.schema = "whitedns.kg_live.full_json".to_string();
         doc.now_sec = val.get("now_sec").and_then(|v| v.as_i64()).unwrap_or(0);
-        doc.modularity = val.get("modularity").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        doc.modularity = val
+            .get("modularity")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0);
 
         let mut id_map: BTreeMap<usize, usize> = BTreeMap::new();
         if let Some(arr) = val.get("nodes").and_then(|v| v.as_array()) {
@@ -230,10 +233,21 @@ impl GraphDocument {
                 ));
             }
             for item in arr {
-                let orig_id = item.get("id").and_then(|v| v.as_u64()).unwrap_or(doc.nodes.len() as u64) as usize;
+                let orig_id = item
+                    .get("id")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(doc.nodes.len() as u64) as usize;
                 let idx = doc.nodes.len();
-                let key = item.get("key").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                let ntype = item.get("type").and_then(|v| v.as_str()).unwrap_or("Unknown").to_string();
+                let key = item
+                    .get("key")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let ntype = item
+                    .get("type")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("Unknown")
+                    .to_string();
                 if doc.title.is_empty() && ntype == "Domain" {
                     doc.title = key.clone();
                 }
@@ -244,11 +258,20 @@ impl GraphDocument {
                     label: key.clone(),
                     key,
                     community: item.get("community").and_then(|v| v.as_i64()).unwrap_or(0) as i32,
-                    benign_hub: item.get("benign_hub").and_then(|v| v.as_bool()).unwrap_or(false),
-                    prior_risk: item.get("prior_risk").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                    benign_hub: item
+                        .get("benign_hub")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false),
+                    prior_risk: item
+                        .get("prior_risk")
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(0.0),
                     pagerank: item.get("pagerank").and_then(|v| v.as_f64()).unwrap_or(0.0),
                     hits_hub: item.get("hits_hub").and_then(|v| v.as_f64()).unwrap_or(0.0),
-                    hits_auth: item.get("hits_auth").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                    hits_auth: item
+                        .get("hits_auth")
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(0.0),
                     lbp_risk: item.get("lbp_risk").and_then(|v| v.as_f64()).unwrap_or(0.0),
                     degree_in: 0,
                     degree_out: 0,
@@ -274,11 +297,25 @@ impl GraphDocument {
                 doc.edges.push(GraphEdge {
                     src,
                     dst,
-                    edge_type: item.get("type").and_then(|v| v.as_str()).unwrap_or("RelatedTo").to_string(),
+                    edge_type: item
+                        .get("type")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("RelatedTo")
+                        .to_string(),
                     weight: item.get("weight").and_then(|v| v.as_f64()).unwrap_or(1.0),
-                    confidence: item.get("confidence").and_then(|v| v.as_f64()).unwrap_or(1.0),
-                    effective_weight: item.get("effective_weight").and_then(|v| v.as_f64()).unwrap_or(1.0),
-                    source: item.get("source").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                    confidence: item
+                        .get("confidence")
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(1.0),
+                    effective_weight: item
+                        .get("effective_weight")
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(1.0),
+                    source: item
+                        .get("source")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string(),
                     note: String::new(),
                 });
             }
@@ -310,11 +347,18 @@ impl GraphDocument {
                 ));
             }
             for item in arr {
-                let raw_id = item.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let raw_id = item
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
                 if raw_id.is_empty() {
                     continue;
                 }
-                let raw_type = item.get("type").and_then(|v| v.as_str()).unwrap_or("target");
+                let raw_type = item
+                    .get("type")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("target");
                 let node_type = match raw_type {
                     "arxiv_paper" => "ArxivPaper",
                     "module" => "Module",
@@ -391,12 +435,24 @@ impl GraphDocument {
                 doc.edges.push(GraphEdge {
                     src,
                     dst,
-                    edge_type: item.get("relation").and_then(|v| v.as_str()).unwrap_or("RELATED").to_string(),
+                    edge_type: item
+                        .get("relation")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("RELATED")
+                        .to_string(),
                     weight: 1.0,
                     confidence: 1.0,
                     effective_weight: 1.0,
-                    source: item.get("cluster").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-                    note: item.get("note").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                    source: item
+                        .get("cluster")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                    note: item
+                        .get("note")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string(),
                 });
             }
         }

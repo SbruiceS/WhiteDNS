@@ -398,11 +398,15 @@ pub fn show_graph_canvas(
             } else {
                 etype.to_string()
             };
-            let galley = painter.layout_no_wrap(txt, FontId::monospace(10.0), if on_path {
-                palette.path_highlight
-            } else {
-                palette.muted
-            });
+            let galley = painter.layout_no_wrap(
+                txt,
+                FontId::monospace(10.0),
+                if on_path {
+                    palette.path_highlight
+                } else {
+                    palette.muted
+                },
+            );
             let pill = egui::Rect::from_center_size(mid, galley.size() + Vec2::new(8.0, 3.0));
             painter.rect_filled(pill, Rounding::same(3.0), palette.label_pill);
             painter.galley(pill.min + Vec2::new(4.0, 1.5), galley, palette.muted);
@@ -441,7 +445,15 @@ pub fn show_graph_canvas(
             painter.circle_stroke(
                 sp,
                 r + 3.0,
-                Stroke::new(1.5, Color32::from_rgba_unmultiplied(palette.risk.r(), palette.risk.g(), palette.risk.b(), 195)),
+                Stroke::new(
+                    1.5,
+                    Color32::from_rgba_unmultiplied(
+                        palette.risk.r(),
+                        palette.risk.g(),
+                        palette.risk.b(),
+                        195,
+                    ),
+                ),
             );
         }
 
@@ -465,7 +477,16 @@ pub fn show_graph_canvas(
         let border_stroke = Stroke::new(if n.benign_hub { 2.0 } else { 1.3 }, border_col);
 
         // Soft drop shadow for clean figure-ground separation
-        let shadow = Color32::from_rgba_unmultiplied(0, 0, 0, if palette.dark { (58.0 * alpha) as u8 } else { (26.0 * alpha) as u8 });
+        let shadow = Color32::from_rgba_unmultiplied(
+            0,
+            0,
+            0,
+            if palette.dark {
+                (58.0 * alpha) as u8
+            } else {
+                (26.0 * alpha) as u8
+            },
+        );
         let sh_pos = sp + Vec2::new(0.0, 2.0);
 
         match n.node_type.as_str() {
@@ -565,16 +586,27 @@ pub fn show_graph_canvas(
     );
     let hud_pos = Pos2::new(rect.left() + 12.0, rect.bottom() - 22.0);
     let hud_galley = painter.layout_no_wrap(hud_text, FontId::monospace(11.0), palette.muted);
-    let hud_rect = Rect::from_min_size(hud_pos - Vec2::new(6.0, 3.0), hud_galley.size() + Vec2::new(12.0, 6.0));
+    let hud_rect = Rect::from_min_size(
+        hud_pos - Vec2::new(6.0, 3.0),
+        hud_galley.size() + Vec2::new(12.0, 6.0),
+    );
     painter.rect_filled(hud_rect, Rounding::same(4.0), palette.label_pill);
-    painter.rect_stroke(hud_rect, Rounding::same(4.0), Stroke::new(1.0, palette.border));
+    painter.rect_stroke(
+        hud_rect,
+        Rounding::same(4.0),
+        Stroke::new(1.0, palette.border),
+    );
     painter.galley(hud_pos, hud_galley, palette.muted);
 
     // Subtle hint bottom-right (only when there is ample horizontal room so it never overlaps HUD)
     let hint = "drag: pan/move  scroll: zoom  shift+click: path  dbl-click: unpin  F: fit";
-    let hint_galley = painter.layout_no_wrap(hint.to_string(), FontId::monospace(10.5), palette.muted);
+    let hint_galley =
+        painter.layout_no_wrap(hint.to_string(), FontId::monospace(10.5), palette.muted);
     if rect.width() > hud_rect.width() + hint_galley.size().x + 48.0 {
-        let hint_pos = Pos2::new(rect.right() - hint_galley.size().x - 12.0, rect.bottom() - 21.0);
+        let hint_pos = Pos2::new(
+            rect.right() - hint_galley.size().x - 12.0,
+            rect.bottom() - 21.0,
+        );
         painter.galley(hint_pos, hint_galley, palette.muted);
     }
 

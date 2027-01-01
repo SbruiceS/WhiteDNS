@@ -23,6 +23,7 @@
 #include <fcntl.h>
 #include <io.h>
 #include <process.h>
+#include <share.h>
 #include <sys/stat.h>
 #include <windows.h>
 #else
@@ -158,8 +159,12 @@ inline bool atomic_write_private(const std::filesystem::path& target,
     const std::string tmp_str = tmp_path.string();
     const std::string tgt_str = target.string();
 
-    int fd = ::_open(tmp_str.c_str(), _O_CREAT | _O_EXCL | _O_WRONLY | _O_BINARY, _S_IREAD | _S_IWRITE);
-    if (fd < 0) return false;
+    int fd = -1;
+    if (::_sopen_s(&fd, tmp_str.c_str(),
+                   _O_CREAT | _O_EXCL | _O_WRONLY | _O_BINARY,
+                   _SH_DENYRW, _S_IREAD | _S_IWRITE) != 0 || fd < 0) {
+        return false;
+    }
 
     size_t written = 0;
     bool ok = true;

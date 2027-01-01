@@ -38,8 +38,17 @@ pub fn is_safe_external_url(url: &str) -> bool {
 fn is_critical_system_path(path: &Path) -> bool {
     let raw = path.to_string_lossy().replace('\\', "/").to_lowercase();
     for prefix in [
-        "/etc/", "/bin/", "/sbin/", "/usr/", "/boot/", "/dev/", "/proc/", "/sys/",
-        "c:/windows/", "c:/program files/", "c:/program files (x86)/",
+        "/etc/",
+        "/bin/",
+        "/sbin/",
+        "/usr/",
+        "/boot/",
+        "/dev/",
+        "/proc/",
+        "/sys/",
+        "c:/windows/",
+        "c:/program files/",
+        "c:/program files (x86)/",
     ] {
         if raw.starts_with(prefix) {
             return true;
@@ -365,7 +374,12 @@ impl WhiteDnsGuiApp {
         self.summary.density = self.doc.density();
         let n = self.doc.nodes.len();
         self.summary.avg_degree = if n > 0 {
-            self.doc.nodes.iter().map(|x| x.total_degree()).sum::<usize>() as f64 / n as f64
+            self.doc
+                .nodes
+                .iter()
+                .map(|x| x.total_degree())
+                .sum::<usize>() as f64
+                / n as f64
         } else {
             0.0
         };
@@ -380,13 +394,21 @@ impl WhiteDnsGuiApp {
             .doc
             .nodes
             .iter()
-            .max_by(|a, b| a.pagerank.partial_cmp(&b.pagerank).unwrap_or(std::cmp::Ordering::Equal))
+            .max_by(|a, b| {
+                a.pagerank
+                    .partial_cmp(&b.pagerank)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
             .map(|x| x.id);
         self.summary.top_hub = self
             .doc
             .nodes
             .iter()
-            .max_by(|a, b| a.hits_hub.partial_cmp(&b.hits_hub).unwrap_or(std::cmp::Ordering::Equal))
+            .max_by(|a, b| {
+                a.hits_hub
+                    .partial_cmp(&b.hits_hub)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
             .map(|x| x.id);
         self.summary.top_authority = self
             .doc
@@ -579,7 +601,8 @@ impl WhiteDnsGuiApp {
             IoDialogKind::ExportSvg => {
                 let svg =
                     export::export_svg(&self.doc, &self.layout.positions, &vis_n, self.dark_mode);
-                write_atomic(&validated_path, &svg).map(|_| format!("Exported SVG to {path_display}"))
+                write_atomic(&validated_path, &svg)
+                    .map(|_| format!("Exported SVG to {path_display}"))
             }
             IoDialogKind::ExportJson => export::export_full_json(&self.doc).and_then(|txt| {
                 write_atomic(&validated_path, &txt)
@@ -622,11 +645,7 @@ impl WhiteDnsGuiApp {
                             .size(14.5)
                             .color(palette.text),
                     );
-                    ui.label(
-                        RichText::new("Graph")
-                            .size(13.5)
-                            .color(palette.accent),
-                    );
+                    ui.label(RichText::new("Graph").size(13.5).color(palette.accent));
                     ui.separator();
 
                     // Live domain scan input
@@ -691,7 +710,9 @@ impl WhiteDnsGuiApp {
                                     &self.clab_risk_level,
                                     self.clab_exclude_benign,
                                 ) {
-                                    Ok(()) => self.set_status(format!("Generating {label}..."), false),
+                                    Ok(()) => {
+                                        self.set_status(format!("Generating {label}..."), false)
+                                    }
                                     Err(e) => self.set_status(e, true),
                                 }
                                 ui.close_menu();
@@ -707,22 +728,26 @@ impl WhiteDnsGuiApp {
                     ui.menu_button("Export", |ui| {
                         if ui.button("SVG Vector Diagram").clicked() {
                             self.io_dialog = Some(IoDialogKind::ExportSvg);
-                            self.io_path_input = format!("{}.svg", self.doc.title.replace(' ', "_"));
+                            self.io_path_input =
+                                format!("{}.svg", self.doc.title.replace(' ', "_"));
                             ui.close_menu();
                         }
                         if ui.button("Full JSON").clicked() {
                             self.io_dialog = Some(IoDialogKind::ExportJson);
-                            self.io_path_input = format!("{}.json", self.doc.title.replace(' ', "_"));
+                            self.io_path_input =
+                                format!("{}.json", self.doc.title.replace(' ', "_"));
                             ui.close_menu();
                         }
                         if ui.button("Nodes CSV").clicked() {
                             self.io_dialog = Some(IoDialogKind::ExportNodesCsv);
-                            self.io_path_input = format!("{}_nodes.csv", self.doc.title.replace(' ', "_"));
+                            self.io_path_input =
+                                format!("{}_nodes.csv", self.doc.title.replace(' ', "_"));
                             ui.close_menu();
                         }
                         if ui.button("Edges CSV").clicked() {
                             self.io_dialog = Some(IoDialogKind::ExportEdgesCsv);
-                            self.io_path_input = format!("{}_edges.csv", self.doc.title.replace(' ', "_"));
+                            self.io_path_input =
+                                format!("{}_edges.csv", self.doc.title.replace(' ', "_"));
                             ui.close_menu();
                         }
                     });
@@ -744,7 +769,11 @@ impl WhiteDnsGuiApp {
                         {
                             self.dark_mode = !self.dark_mode;
                         }
-                        if ui.button("Fit").on_hover_text("Fit graph to viewport (F)").clicked() {
+                        if ui
+                            .button("Fit")
+                            .on_hover_text("Fit graph to viewport (F)")
+                            .clicked()
+                        {
                             self.needs_fit = true;
                         }
                     });
@@ -780,7 +809,12 @@ impl WhiteDnsGuiApp {
                         } else {
                             palette.warn
                         };
-                        ui.label(RichText::new(cli_label).size(11.0).monospace().color(cli_col));
+                        ui.label(
+                            RichText::new(cli_label)
+                                .size(11.0)
+                                .monospace()
+                                .color(cli_col),
+                        );
                         ui.separator();
                         ui.label(
                             RichText::new(format!(
@@ -825,7 +859,11 @@ impl WhiteDnsGuiApp {
     }
 
     fn draw_filters_tab(&mut self, ui: &mut egui::Ui, palette: &Palette) {
-        ui.label(RichText::new("Search Nodes").size(11.0).color(palette.muted));
+        ui.label(
+            RichText::new("Search Nodes")
+                .size(11.0)
+                .color(palette.muted),
+        );
         let search_resp = ui.add(
             egui::TextEdit::singleline(&mut self.search_query)
                 .hint_text("Filter key, label, type (/)")
@@ -844,7 +882,13 @@ impl WhiteDnsGuiApp {
                 .size(11.0)
                 .color(palette.muted),
         );
-        ui.add(egui::Slider::new(&mut self.min_pagerank, 0.0..=self.doc.max_pagerank().max(0.1)).show_value(false));
+        ui.add(
+            egui::Slider::new(
+                &mut self.min_pagerank,
+                0.0..=self.doc.max_pagerank().max(0.1),
+            )
+            .show_value(false),
+        );
         ui.label(
             RichText::new(format!("Min LBP Risk: {:.2}", self.min_risk))
                 .size(11.0)
@@ -929,9 +973,17 @@ impl WhiteDnsGuiApp {
         ui.add_space(8.0);
         ui.separator();
         ui.collapsing("Live Scan Options", |ui| {
-            ui.label(RichText::new("Resolvers (CSV)").size(11.0).color(palette.muted));
+            ui.label(
+                RichText::new("Resolvers (CSV)")
+                    .size(11.0)
+                    .color(palette.muted),
+            );
             ui.text_edit_singleline(&mut self.resolvers_input);
-            ui.label(RichText::new("Authorized Sinkhole IPs").size(11.0).color(palette.muted));
+            ui.label(
+                RichText::new("Authorized Sinkhole IPs")
+                    .size(11.0)
+                    .color(palette.muted),
+            );
             ui.text_edit_singleline(&mut self.sinkholes_input);
         });
     }
@@ -941,10 +993,7 @@ impl WhiteDnsGuiApp {
         ui.add_space(2.0);
         for mode in LayoutMode::ALL {
             let selected = self.layout.mode == mode;
-            if ui
-                .selectable_label(selected, mode.label())
-                .clicked()
-            {
+            if ui.selectable_label(selected, mode.label()).clicked() {
                 self.layout.apply_mode(&self.doc, mode);
                 self.physics_enabled = mode == LayoutMode::ForceDirected;
                 self.needs_fit = true;
@@ -955,7 +1004,10 @@ impl WhiteDnsGuiApp {
         ui.separator();
         ui.label(RichText::new("Color Nodes By").strong().size(12.0));
         for cb in ColorBy::ALL {
-            if ui.selectable_label(self.color_by == cb, cb.label()).clicked() {
+            if ui
+                .selectable_label(self.color_by == cb, cb.label())
+                .clicked()
+            {
                 self.color_by = cb;
             }
         }
@@ -989,14 +1041,24 @@ impl WhiteDnsGuiApp {
         ui.add_space(4.0);
         ui.label(RichText::new("Repulsion").size(11.0).color(palette.muted));
         if ui
-            .add(egui::Slider::new(&mut self.layout.params.repulsion, 10_000.0..=350_000.0).show_value(true))
+            .add(
+                egui::Slider::new(&mut self.layout.params.repulsion, 10_000.0..=350_000.0)
+                    .show_value(true),
+            )
             .changed()
         {
             self.layout.reheat();
         }
-        ui.label(RichText::new("Spring Length").size(11.0).color(palette.muted));
+        ui.label(
+            RichText::new("Spring Length")
+                .size(11.0)
+                .color(palette.muted),
+        );
         if ui
-            .add(egui::Slider::new(&mut self.layout.params.spring_len, 40.0..=280.0).show_value(true))
+            .add(
+                egui::Slider::new(&mut self.layout.params.spring_len, 40.0..=280.0)
+                    .show_value(true),
+            )
             .changed()
         {
             self.layout.reheat();
@@ -1085,9 +1147,19 @@ impl WhiteDnsGuiApp {
         });
 
         ui.add_space(2.0);
-        ui.label(RichText::new(&n.label).strong().size(14.0).color(palette.text));
+        ui.label(
+            RichText::new(&n.label)
+                .strong()
+                .size(14.0)
+                .color(palette.text),
+        );
         if n.label != n.key {
-            ui.label(RichText::new(&n.key).monospace().size(11.0).color(palette.muted));
+            ui.label(
+                RichText::new(&n.key)
+                    .monospace()
+                    .size(11.0)
+                    .color(palette.muted),
+            );
         }
 
         ui.add_space(6.0);
@@ -1130,15 +1202,31 @@ impl WhiteDnsGuiApp {
         ui.label(RichText::new("Centrality & Risk").strong().size(12.0));
         self.metric_bar(ui, "PageRank", n.pagerank, max_pr, palette.accent, palette);
         self.metric_bar(ui, "HITS Hub", n.hits_hub, 1.0, palette.series[4], palette);
-        self.metric_bar(ui, "HITS Auth", n.hits_auth, 1.0, palette.series[7], palette);
+        self.metric_bar(
+            ui,
+            "HITS Auth",
+            n.hits_auth,
+            1.0,
+            palette.series[7],
+            palette,
+        );
         self.metric_bar(ui, "LBP Risk", n.lbp_risk, 1.0, palette.risk, palette);
         ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("Community: C{}", n.community)).monospace().size(11.0));
-            ui.separator();
             ui.label(
-                RichText::new(format!("Deg: {} ({} in / {} out)", n.total_degree(), n.degree_in, n.degree_out))
+                RichText::new(format!("Community: C{}", n.community))
                     .monospace()
                     .size(11.0),
+            );
+            ui.separator();
+            ui.label(
+                RichText::new(format!(
+                    "Deg: {} ({} in / {} out)",
+                    n.total_degree(),
+                    n.degree_in,
+                    n.degree_out
+                ))
+                .monospace()
+                .size(11.0),
             );
         });
 
@@ -1147,7 +1235,11 @@ impl WhiteDnsGuiApp {
             ui.separator();
             ui.label(RichText::new("Metadata").strong().size(12.0));
             for (k, v) in &n.meta {
-                ui.label(RichText::new(format!("{k}: {v}")).size(11.5).color(palette.text));
+                ui.label(
+                    RichText::new(format!("{k}: {v}"))
+                        .size(11.5)
+                        .color(palette.text),
+                );
             }
             if let Some(ref url) = n.url {
                 if is_safe_external_url(url) {
@@ -1181,7 +1273,12 @@ impl WhiteDnsGuiApp {
             let nk = self.doc.nodes[nid].key.clone();
             let arrow = if dir == "out" { "->" } else { "<-" };
             if ui
-                .selectable_label(false, RichText::new(format!("{arrow} [{et}] {nk}")).monospace().size(11.0))
+                .selectable_label(
+                    false,
+                    RichText::new(format!("{arrow} [{et}] {nk}"))
+                        .monospace()
+                        .size(11.0),
+                )
                 .clicked()
             {
                 self.selected = Some(nid);
@@ -1212,8 +1309,10 @@ impl WhiteDnsGuiApp {
         } else {
             0.0
         };
-        let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 5.0), egui::Sense::hover());
-        ui.painter().rect_filled(r, Rounding::same(2.0), palette.raised_bg);
+        let (r, _) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), 5.0), egui::Sense::hover());
+        ui.painter()
+            .rect_filled(r, Rounding::same(2.0), palette.raised_bg);
         let fill_r = egui::Rect::from_min_size(r.min, Vec2::new(r.width() * frac, r.height()));
         ui.painter().rect_filled(fill_r, Rounding::same(2.0), color);
         ui.add_space(3.0);
@@ -1222,50 +1321,106 @@ impl WhiteDnsGuiApp {
     fn draw_analytics_tab(&mut self, ui: &mut egui::Ui, palette: &Palette) {
         let (u_ip, u_sn, disp) = analytics::fast_flux_summary(&self.doc);
         ui.label(RichText::new("Structure Summary").strong().size(12.0));
-        egui::Grid::new("analytics_grid").num_columns(2).spacing([14.0, 4.0]).show(ui, |ui| {
-            ui.label(RichText::new("Modularity Q").color(palette.muted).size(11.5));
-            ui.label(RichText::new(format!("{:.4}", self.summary.modularity)).monospace().size(11.5));
-            ui.end_row();
-            ui.label(RichText::new("Communities").color(palette.muted).size(11.5));
-            ui.label(RichText::new(format!("{}", self.summary.communities)).monospace().size(11.5));
-            ui.end_row();
-            ui.label(RichText::new("Components").color(palette.muted).size(11.5));
-            ui.label(RichText::new(format!("{}", self.summary.components)).monospace().size(11.5));
-            ui.end_row();
-            ui.label(RichText::new("Density").color(palette.muted).size(11.5));
-            ui.label(RichText::new(format!("{:.4}", self.summary.density)).monospace().size(11.5));
-            ui.end_row();
-            ui.label(RichText::new("Avg / Max Degree").color(palette.muted).size(11.5));
-            ui.label(
-                RichText::new(format!("{:.2} / {}", self.summary.avg_degree, self.summary.max_degree))
+        egui::Grid::new("analytics_grid")
+            .num_columns(2)
+            .spacing([14.0, 4.0])
+            .show(ui, |ui| {
+                ui.label(
+                    RichText::new("Modularity Q")
+                        .color(palette.muted)
+                        .size(11.5),
+                );
+                ui.label(
+                    RichText::new(format!("{:.4}", self.summary.modularity))
+                        .monospace()
+                        .size(11.5),
+                );
+                ui.end_row();
+                ui.label(RichText::new("Communities").color(palette.muted).size(11.5));
+                ui.label(
+                    RichText::new(format!("{}", self.summary.communities))
+                        .monospace()
+                        .size(11.5),
+                );
+                ui.end_row();
+                ui.label(RichText::new("Components").color(palette.muted).size(11.5));
+                ui.label(
+                    RichText::new(format!("{}", self.summary.components))
+                        .monospace()
+                        .size(11.5),
+                );
+                ui.end_row();
+                ui.label(RichText::new("Density").color(palette.muted).size(11.5));
+                ui.label(
+                    RichText::new(format!("{:.4}", self.summary.density))
+                        .monospace()
+                        .size(11.5),
+                );
+                ui.end_row();
+                ui.label(
+                    RichText::new("Avg / Max Degree")
+                        .color(palette.muted)
+                        .size(11.5),
+                );
+                ui.label(
+                    RichText::new(format!(
+                        "{:.2} / {}",
+                        self.summary.avg_degree, self.summary.max_degree
+                    ))
                     .monospace()
                     .size(11.5),
-            );
-            ui.end_row();
-            ui.label(RichText::new("IPv4 / /24 / Disp.").color(palette.muted).size(11.5));
-            ui.label(
-                RichText::new(format!("{u_ip} / {u_sn} / {disp:.2}"))
+                );
+                ui.end_row();
+                ui.label(
+                    RichText::new("IPv4 / /24 / Disp.")
+                        .color(palette.muted)
+                        .size(11.5),
+                );
+                ui.label(
+                    RichText::new(format!("{u_ip} / {u_sn} / {disp:.2}"))
+                        .monospace()
+                        .size(11.5),
+                );
+                ui.end_row();
+                ui.label(
+                    RichText::new("Benign Hubs / Max Risk")
+                        .color(palette.muted)
+                        .size(11.5),
+                );
+                ui.label(
+                    RichText::new(format!(
+                        "{} / {:.3}",
+                        self.doc.benign_hub_count(),
+                        self.doc.max_lbp_risk()
+                    ))
                     .monospace()
                     .size(11.5),
-            );
-            ui.end_row();
-            ui.label(RichText::new("Benign Hubs / Max Risk").color(palette.muted).size(11.5));
-            ui.label(
-                RichText::new(format!("{} / {:.3}", self.doc.benign_hub_count(), self.doc.max_lbp_risk()))
-                    .monospace()
-                    .size(11.5),
-            );
-            ui.end_row();
-        });
+                );
+                ui.end_row();
+            });
 
         ui.add_space(8.0);
         ui.separator();
         ui.label(RichText::new("Recompute in Rust").strong().size(12.0));
-        ui.label(RichText::new(format!("Louvain Resolution: {:.2}", self.louvain_resolution)).size(11.0).color(palette.muted));
+        ui.label(
+            RichText::new(format!(
+                "Louvain Resolution: {:.2}",
+                self.louvain_resolution
+            ))
+            .size(11.0)
+            .color(palette.muted),
+        );
         ui.add(egui::Slider::new(&mut self.louvain_resolution, 0.2..=2.5).show_value(false));
-        ui.label(RichText::new(format!("LBP Damping: {:.2}", self.lbp_damping)).size(11.0).color(palette.muted));
+        ui.label(
+            RichText::new(format!("LBP Damping: {:.2}", self.lbp_damping))
+                .size(11.0)
+                .color(palette.muted),
+        );
         ui.add(egui::Slider::new(&mut self.lbp_damping, 0.1..=0.95).show_value(false));
-        ui.checkbox(&mut self.anti_minta_guard, "Anti-MintA multi-relation guard");
+        ui.checkbox(
+            &mut self.anti_minta_guard,
+            "Anti-MintA multi-relation guard",
+        );
         if ui.button("Recompute Analytics").clicked() {
             self.summary = analytics::recompute_all(
                 &mut self.doc,
@@ -1296,7 +1451,9 @@ impl WhiteDnsGuiApp {
             if ui
                 .selectable_label(
                     self.selected == Some(id),
-                    RichText::new(format!("{score:.4}  {key}")).monospace().size(11.0),
+                    RichText::new(format!("{score:.4}  {key}"))
+                        .monospace()
+                        .size(11.0),
                 )
                 .clicked()
             {
@@ -1309,7 +1466,11 @@ impl WhiteDnsGuiApp {
 
         ui.add_space(8.0);
         ui.separator();
-        ui.label(RichText::new("Quick WhiteDNS CLI Probes").strong().size(12.0));
+        ui.label(
+            RichText::new("Quick WhiteDNS CLI Probes")
+                .strong()
+                .size(12.0),
+        );
         let probes = [
             "summary",
             "intel",
@@ -1340,7 +1501,9 @@ impl WhiteDnsGuiApp {
                     if ui.small_button(cmd).clicked() {
                         let target = self.domain_input.trim().to_string();
                         match self.runner.spawn_domain_command(cmd, target.clone()) {
-                            Ok(()) => self.set_status(format!("Running {cmd} on {target}..."), false),
+                            Ok(()) => {
+                                self.set_status(format!("Running {cmd} on {target}..."), false)
+                            }
                             Err(e) => self.set_status(e, true),
                         }
                     }
@@ -1356,48 +1519,76 @@ impl WhiteDnsGuiApp {
         let repo_root = detect_repo_root();
 
         ui.label(RichText::new("Containerlab & SR Linux").strong().size(12.0));
-        egui::Grid::new("lab_env_grid").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
-            ui.label(RichText::new("whitedns CLI").size(11.0).color(palette.muted));
-            let bin_txt = if self.binary_path.is_some() { "ready" } else { "missing" };
-            ui.label(RichText::new(bin_txt).monospace().size(11.0));
-            ui.end_row();
-            ui.label(RichText::new("containerlab").size(11.0).color(palette.muted));
-            ui.label(
-                RichText::new(if has_clab { "installed" } else { "not found" })
-                    .monospace()
-                    .size(11.0),
-            );
-            ui.end_row();
-            ui.label(RichText::new("docker").size(11.0).color(palette.muted));
-            ui.label(
-                RichText::new(if has_docker { "installed" } else { "not found" })
-                    .monospace()
-                    .size(11.0),
-            );
-            ui.end_row();
-            ui.label(RichText::new("DOCKER_HOST").size(11.0).color(palette.muted));
-            let dh_label = dhost
-                .as_deref()
-                .map(|s| s.strip_prefix("unix:///run/").unwrap_or(s))
-                .unwrap_or("missing");
-            ui.label(
-                RichText::new(dh_label)
-                    .monospace()
-                    .size(10.5)
-                    .color(if dhost.is_some() { palette.ok } else { palette.warn }),
-            );
-            ui.end_row();
-            ui.label(RichText::new("SR Linux image").size(11.0).color(palette.muted));
-            ui.label(RichText::new("srlinux:25.3.3").monospace().size(11.0));
-            ui.end_row();
-            ui.label(RichText::new("Isolated range").size(11.0).color(palette.muted));
-            ui.label(RichText::new("172.31.250-254/24").monospace().size(11.0));
-            ui.end_row();
-        });
+        egui::Grid::new("lab_env_grid")
+            .num_columns(2)
+            .spacing([12.0, 4.0])
+            .show(ui, |ui| {
+                ui.label(
+                    RichText::new("whitedns CLI")
+                        .size(11.0)
+                        .color(palette.muted),
+                );
+                let bin_txt = if self.binary_path.is_some() {
+                    "ready"
+                } else {
+                    "missing"
+                };
+                ui.label(RichText::new(bin_txt).monospace().size(11.0));
+                ui.end_row();
+                ui.label(
+                    RichText::new("containerlab")
+                        .size(11.0)
+                        .color(palette.muted),
+                );
+                ui.label(
+                    RichText::new(if has_clab { "installed" } else { "not found" })
+                        .monospace()
+                        .size(11.0),
+                );
+                ui.end_row();
+                ui.label(RichText::new("docker").size(11.0).color(palette.muted));
+                ui.label(
+                    RichText::new(if has_docker { "installed" } else { "not found" })
+                        .monospace()
+                        .size(11.0),
+                );
+                ui.end_row();
+                ui.label(RichText::new("DOCKER_HOST").size(11.0).color(palette.muted));
+                let dh_label = dhost
+                    .as_deref()
+                    .map(|s| s.strip_prefix("unix:///run/").unwrap_or(s))
+                    .unwrap_or("missing");
+                ui.label(RichText::new(dh_label).monospace().size(10.5).color(
+                    if dhost.is_some() {
+                        palette.ok
+                    } else {
+                        palette.warn
+                    },
+                ));
+                ui.end_row();
+                ui.label(
+                    RichText::new("SR Linux image")
+                        .size(11.0)
+                        .color(palette.muted),
+                );
+                ui.label(RichText::new("srlinux:25.3.3").monospace().size(11.0));
+                ui.end_row();
+                ui.label(
+                    RichText::new("Isolated range")
+                        .size(11.0)
+                        .color(palette.muted),
+                );
+                ui.label(RichText::new("172.31.250-254/24").monospace().size(11.0));
+                ui.end_row();
+            });
 
         ui.add_space(6.0);
         ui.separator();
-        ui.label(RichText::new("Auto-Generate Network Graph").strong().size(12.0));
+        ui.label(
+            RichText::new("Auto-Generate Network Graph")
+                .strong()
+                .size(12.0),
+        );
         egui::ComboBox::from_label("Source")
             .width(175.0)
             .selected_text(match self.clab_source.as_str() {
@@ -1435,7 +1626,9 @@ impl WhiteDnsGuiApp {
                 let lvl = self.clab_risk_level.clone();
                 let ex = self.clab_exclude_benign;
                 match self.runner.spawn_clab_graph(&src, self.min_risk, &lvl, ex) {
-                    Ok(()) => self.set_status(format!("Generating {src} graph (risk={lvl})..."), false),
+                    Ok(()) => {
+                        self.set_status(format!("Generating {src} graph (risk={lvl})..."), false)
+                    }
                     Err(e) => self.set_status(e, true),
                 }
             }
@@ -1452,10 +1645,12 @@ impl WhiteDnsGuiApp {
             }
         }
         ui.label(
-            RichText::new(format!("Active graph risk: high={hi}  review={rev}  low={low}"))
-                .monospace()
-                .size(10.5)
-                .color(if hi > 0 { palette.risk } else { palette.muted }),
+            RichText::new(format!(
+                "Active graph risk: high={hi}  review={rev}  low={low}"
+            ))
+            .monospace()
+            .size(10.5)
+            .color(if hi > 0 { palette.risk } else { palette.muted }),
         );
 
         ui.add_space(6.0);
@@ -1465,8 +1660,13 @@ impl WhiteDnsGuiApp {
             ui.horizontal_wrapped(|ui| {
                 let target = self.domain_input.trim().to_string();
                 if ui.small_button("Oracle Check").clicked() {
-                    match self.runner.spawn_domain_command("oracle-check", target.clone()) {
-                        Ok(()) => self.set_status(format!("Running oracle-check on {target}..."), false),
+                    match self
+                        .runner
+                        .spawn_domain_command("oracle-check", target.clone())
+                    {
+                        Ok(()) => {
+                            self.set_status(format!("Running oracle-check on {target}..."), false)
+                        }
                         Err(e) => self.set_status(e, true),
                     }
                 }
@@ -1477,7 +1677,10 @@ impl WhiteDnsGuiApp {
                     }
                 }
                 if ui.small_button("Route Check").clicked() {
-                    match self.runner.spawn_domain_command("route-check", String::new()) {
+                    match self
+                        .runner
+                        .spawn_domain_command("route-check", String::new())
+                    {
                         Ok(()) => self.set_status("Running RouteGuard BGP checks...", false),
                         Err(e) => self.set_status(e, true),
                     }
@@ -1523,16 +1726,33 @@ impl WhiteDnsGuiApp {
 
         ui.add_space(6.0);
         ui.separator();
-        ui.label(RichText::new("Topologies (Zero Nexyora Overlap)").strong().size(12.0));
+        ui.label(
+            RichText::new("Topologies (Zero Nexyora Overlap)")
+                .strong()
+                .size(12.0),
+        );
         for (name, path, net) in [
             ("Base Compose", "docker-compose.yml", "172.31.251.0/24"),
             ("Base Clab", "labs/lab.clab.yml", "172.31.250.0/24"),
             ("DNS Attack", "labs/dns/dns.clab.yml", "172.31.252.0/24"),
-            ("SR Linux Fabric", "labs/fabric/fabric.clab.yml", "172.31.253.0/24"),
+            (
+                "SR Linux Fabric",
+                "labs/fabric/fabric.clab.yml",
+                "172.31.253.0/24",
+            ),
             ("SOAR Loop", "labs/soar/soar.clab.yml", "172.31.254.0/24"),
         ] {
-            ui.label(RichText::new(format!("{name}: {path}")).monospace().size(10.5));
-            ui.label(RichText::new(format!("  subnet {net}")).monospace().size(10.0).color(palette.muted));
+            ui.label(
+                RichText::new(format!("{name}: {path}"))
+                    .monospace()
+                    .size(10.5),
+            );
+            ui.label(
+                RichText::new(format!("  subnet {net}"))
+                    .monospace()
+                    .size(10.0)
+                    .color(palette.muted),
+            );
         }
 
         ui.add_space(6.0);
@@ -1569,7 +1789,10 @@ impl WhiteDnsGuiApp {
         }
         ui.add_space(4.0);
         if ui.small_button("Copy full lab run command").clicked() {
-            let cmd = format!("./labs/fabric/scripts/run-all.sh {}", self.domain_input.trim());
+            let cmd = format!(
+                "./labs/fabric/scripts/run-all.sh {}",
+                self.domain_input.trim()
+            );
             ui.output_mut(|o| o.copied_text = cmd.clone());
             self.set_status(format!("Copied: {cmd}"), false);
         }
@@ -1577,9 +1800,11 @@ impl WhiteDnsGuiApp {
 
     fn draw_path_tab(&mut self, ui: &mut egui::Ui, palette: &Palette) {
         ui.label(
-            RichText::new("Trace undirected shortest path (or Shift+Click a second node on the canvas).")
-                .size(11.5)
-                .color(palette.muted),
+            RichText::new(
+                "Trace undirected shortest path (or Shift+Click a second node on the canvas).",
+            )
+            .size(11.5)
+            .color(palette.muted),
         );
         ui.add_space(6.0);
 
@@ -1616,7 +1841,10 @@ impl WhiteDnsGuiApp {
             if ui.button("Find Path").clicked() {
                 if let (Some(s), Some(d)) = (self.path_src, self.path_dst) {
                     if let Some(p) = analytics::shortest_path_bfs(&self.doc, s, d) {
-                        self.set_status(format!("Path found: {} hops.", p.len().saturating_sub(1)), false);
+                        self.set_status(
+                            format!("Path found: {} hops.", p.len().saturating_sub(1)),
+                            false,
+                        );
                         self.active_path = p;
                     } else {
                         self.active_path.clear();
@@ -1633,14 +1861,22 @@ impl WhiteDnsGuiApp {
             ui.add_space(8.0);
             ui.separator();
             ui.label(
-                RichText::new(format!("Route ({} hops)", self.active_path.len().saturating_sub(1)))
-                    .strong()
-                    .size(12.0),
+                RichText::new(format!(
+                    "Route ({} hops)",
+                    self.active_path.len().saturating_sub(1)
+                ))
+                .strong()
+                .size(12.0),
             );
             for (i, &nid) in self.active_path.iter().enumerate() {
                 if let Some(n) = self.doc.nodes.get(nid) {
                     if i > 0 {
-                        ui.label(RichText::new("  |").monospace().size(11.0).color(palette.path_highlight));
+                        ui.label(
+                            RichText::new("  |")
+                                .monospace()
+                                .size(11.0)
+                                .color(palette.path_highlight),
+                        );
                     }
                     if ui
                         .selectable_label(
@@ -1740,11 +1976,21 @@ impl WhiteDnsGuiApp {
                 SortCol::Key => na.key.cmp(&nb.key),
                 SortCol::Type => na.node_type.cmp(&nb.node_type),
                 SortCol::Community => na.community.cmp(&nb.community),
-                SortCol::PageRank => na.pagerank.partial_cmp(&nb.pagerank).unwrap_or(std::cmp::Ordering::Equal),
-                SortCol::Risk => na.lbp_risk.partial_cmp(&nb.lbp_risk).unwrap_or(std::cmp::Ordering::Equal),
+                SortCol::PageRank => na
+                    .pagerank
+                    .partial_cmp(&nb.pagerank)
+                    .unwrap_or(std::cmp::Ordering::Equal),
+                SortCol::Risk => na
+                    .lbp_risk
+                    .partial_cmp(&nb.lbp_risk)
+                    .unwrap_or(std::cmp::Ordering::Equal),
                 SortCol::Degree => na.total_degree().cmp(&nb.total_degree()),
             };
-            if asc { ord } else { ord.reverse() }
+            if asc {
+                ord
+            } else {
+                ord.reverse()
+            }
         });
 
         let mut header = |ui: &mut egui::Ui, label: &str, sc: SortCol| {
@@ -1755,7 +2001,11 @@ impl WhiteDnsGuiApp {
                 label.to_string()
             };
             if ui
-                .button(RichText::new(text).size(11.0).color(if active { palette.accent } else { palette.muted }))
+                .button(RichText::new(text).size(11.0).color(if active {
+                    palette.accent
+                } else {
+                    palette.muted
+                }))
                 .clicked()
             {
                 if self.sort_col == sc {
@@ -1767,97 +2017,166 @@ impl WhiteDnsGuiApp {
             }
         };
 
-        egui::ScrollArea::both().id_salt("nodes_scroll").show(ui, |ui| {
-            egui::Grid::new("nodes_table")
-                .striped(true)
-                .min_col_width(56.0)
-                .spacing([12.0, 4.0])
-                .show(ui, |ui| {
-                    header(ui, "ID", SortCol::Id);
-                    header(ui, "Type", SortCol::Type);
-                    header(ui, "Key", SortCol::Key);
-                    header(ui, "Comm", SortCol::Community);
-                    header(ui, "PageRank", SortCol::PageRank);
-                    header(ui, "LBP Risk", SortCol::Risk);
-                    header(ui, "Degree", SortCol::Degree);
-                    ui.end_row();
-
-                    for idx in indices {
-                        let n = &self.doc.nodes[idx];
-                        let sel = self.selected == Some(idx);
-                        if ui
-                            .selectable_label(sel, RichText::new(format!("#{}", n.id)).monospace().size(11.0))
-                            .clicked()
-                        {
-                            self.selected = Some(idx);
-                            if let Some(&pos) = self.layout.positions.get(idx) {
-                                self.canvas.center_on(pos, self.canvas.zoom.max(1.0));
-                            }
-                        }
-                        ui.label(RichText::new(&n.node_type).monospace().size(11.0).color(palette.node_type_color(&n.node_type)));
-                        if ui
-                            .selectable_label(sel, RichText::new(&n.key).monospace().size(11.0))
-                            .clicked()
-                        {
-                            self.selected = Some(idx);
-                            if let Some(&pos) = self.layout.positions.get(idx) {
-                                self.canvas.center_on(pos, self.canvas.zoom.max(1.0));
-                            }
-                        }
-                        ui.label(RichText::new(format!("C{}", n.community)).monospace().size(11.0).color(palette.community_color(n.community)));
-                        ui.label(RichText::new(format!("{:.4}", n.pagerank)).monospace().size(11.0));
-                        ui.label(
-                            RichText::new(format!("{:.3}", n.lbp_risk))
-                                .monospace()
-                                .size(11.0)
-                                .color(if n.lbp_risk >= 0.5 { palette.risk } else { palette.ok }),
-                        );
-                        ui.label(RichText::new(format!("{}", n.total_degree())).monospace().size(11.0));
+        egui::ScrollArea::both()
+            .id_salt("nodes_scroll")
+            .show(ui, |ui| {
+                egui::Grid::new("nodes_table")
+                    .striped(true)
+                    .min_col_width(56.0)
+                    .spacing([12.0, 4.0])
+                    .show(ui, |ui| {
+                        header(ui, "ID", SortCol::Id);
+                        header(ui, "Type", SortCol::Type);
+                        header(ui, "Key", SortCol::Key);
+                        header(ui, "Comm", SortCol::Community);
+                        header(ui, "PageRank", SortCol::PageRank);
+                        header(ui, "LBP Risk", SortCol::Risk);
+                        header(ui, "Degree", SortCol::Degree);
                         ui.end_row();
-                    }
-                });
-        });
+
+                        for idx in indices {
+                            let n = &self.doc.nodes[idx];
+                            let sel = self.selected == Some(idx);
+                            if ui
+                                .selectable_label(
+                                    sel,
+                                    RichText::new(format!("#{}", n.id)).monospace().size(11.0),
+                                )
+                                .clicked()
+                            {
+                                self.selected = Some(idx);
+                                if let Some(&pos) = self.layout.positions.get(idx) {
+                                    self.canvas.center_on(pos, self.canvas.zoom.max(1.0));
+                                }
+                            }
+                            ui.label(
+                                RichText::new(&n.node_type)
+                                    .monospace()
+                                    .size(11.0)
+                                    .color(palette.node_type_color(&n.node_type)),
+                            );
+                            if ui
+                                .selectable_label(sel, RichText::new(&n.key).monospace().size(11.0))
+                                .clicked()
+                            {
+                                self.selected = Some(idx);
+                                if let Some(&pos) = self.layout.positions.get(idx) {
+                                    self.canvas.center_on(pos, self.canvas.zoom.max(1.0));
+                                }
+                            }
+                            ui.label(
+                                RichText::new(format!("C{}", n.community))
+                                    .monospace()
+                                    .size(11.0)
+                                    .color(palette.community_color(n.community)),
+                            );
+                            ui.label(
+                                RichText::new(format!("{:.4}", n.pagerank))
+                                    .monospace()
+                                    .size(11.0),
+                            );
+                            ui.label(
+                                RichText::new(format!("{:.3}", n.lbp_risk))
+                                    .monospace()
+                                    .size(11.0)
+                                    .color(if n.lbp_risk >= 0.5 {
+                                        palette.risk
+                                    } else {
+                                        palette.ok
+                                    }),
+                            );
+                            ui.label(
+                                RichText::new(format!("{}", n.total_degree()))
+                                    .monospace()
+                                    .size(11.0),
+                            );
+                            ui.end_row();
+                        }
+                    });
+            });
     }
 
     fn draw_edges_table(&self, ui: &mut egui::Ui, palette: &Palette) {
         let q = self.edge_search.trim().to_lowercase();
-        egui::ScrollArea::both().id_salt("edges_scroll").show(ui, |ui| {
-            egui::Grid::new("edges_table")
-                .striped(true)
-                .spacing([12.0, 4.0])
-                .show(ui, |ui| {
-                    for h in ["#", "Source", "Relation", "Target", "Eff. Weight", "Source / Note"] {
-                        ui.label(RichText::new(h).size(11.0).color(palette.muted));
-                    }
-                    ui.end_row();
-
-                    let mut shown = 0usize;
-                    for (i, e) in self.doc.edges.iter().enumerate() {
-                        let sk = self.doc.nodes.get(e.src).map(|n| n.key.as_str()).unwrap_or("?");
-                        let dk = self.doc.nodes.get(e.dst).map(|n| n.key.as_str()).unwrap_or("?");
-                        if !q.is_empty()
-                            && !sk.to_lowercase().contains(&q)
-                            && !dk.to_lowercase().contains(&q)
-                            && !e.edge_type.to_lowercase().contains(&q)
-                            && !e.source.to_lowercase().contains(&q)
-                        {
-                            continue;
+        egui::ScrollArea::both()
+            .id_salt("edges_scroll")
+            .show(ui, |ui| {
+                egui::Grid::new("edges_table")
+                    .striped(true)
+                    .spacing([12.0, 4.0])
+                    .show(ui, |ui| {
+                        for h in [
+                            "#",
+                            "Source",
+                            "Relation",
+                            "Target",
+                            "Eff. Weight",
+                            "Source / Note",
+                        ] {
+                            ui.label(RichText::new(h).size(11.0).color(palette.muted));
                         }
-                        shown += 1;
-                        if shown > 300 {
-                            break;
-                        }
-                        ui.label(RichText::new(format!("{}", i + 1)).monospace().size(11.0).color(palette.muted));
-                        ui.label(RichText::new(sk).monospace().size(11.0));
-                        ui.label(RichText::new(&e.edge_type).monospace().size(11.0).color(palette.accent));
-                        ui.label(RichText::new(dk).monospace().size(11.0));
-                        ui.label(RichText::new(format!("{:.4}", e.effective_weight)).monospace().size(11.0));
-                        let extra = if e.note.is_empty() { &e.source } else { &e.note };
-                        ui.label(RichText::new(extra).monospace().size(10.5).color(palette.muted));
                         ui.end_row();
-                    }
-                });
-        });
+
+                        let mut shown = 0usize;
+                        for (i, e) in self.doc.edges.iter().enumerate() {
+                            let sk = self
+                                .doc
+                                .nodes
+                                .get(e.src)
+                                .map(|n| n.key.as_str())
+                                .unwrap_or("?");
+                            let dk = self
+                                .doc
+                                .nodes
+                                .get(e.dst)
+                                .map(|n| n.key.as_str())
+                                .unwrap_or("?");
+                            if !q.is_empty()
+                                && !sk.to_lowercase().contains(&q)
+                                && !dk.to_lowercase().contains(&q)
+                                && !e.edge_type.to_lowercase().contains(&q)
+                                && !e.source.to_lowercase().contains(&q)
+                            {
+                                continue;
+                            }
+                            shown += 1;
+                            if shown > 300 {
+                                break;
+                            }
+                            ui.label(
+                                RichText::new(format!("{}", i + 1))
+                                    .monospace()
+                                    .size(11.0)
+                                    .color(palette.muted),
+                            );
+                            ui.label(RichText::new(sk).monospace().size(11.0));
+                            ui.label(
+                                RichText::new(&e.edge_type)
+                                    .monospace()
+                                    .size(11.0)
+                                    .color(palette.accent),
+                            );
+                            ui.label(RichText::new(dk).monospace().size(11.0));
+                            ui.label(
+                                RichText::new(format!("{:.4}", e.effective_weight))
+                                    .monospace()
+                                    .size(11.0),
+                            );
+                            let extra = if e.note.is_empty() {
+                                &e.source
+                            } else {
+                                &e.note
+                            };
+                            ui.label(
+                                RichText::new(extra)
+                                    .monospace()
+                                    .size(10.5)
+                                    .color(palette.muted),
+                            );
+                            ui.end_row();
+                        }
+                    });
+            });
     }
 
     fn draw_console(&self, ui: &mut egui::Ui, palette: &Palette) {
@@ -1870,7 +2189,12 @@ impl WhiteDnsGuiApp {
                     if !q.is_empty() && !line.to_lowercase().contains(&q) {
                         continue;
                     }
-                    ui.label(RichText::new(line).monospace().size(11.0).color(palette.text));
+                    ui.label(
+                        RichText::new(line)
+                            .monospace()
+                            .size(11.0)
+                            .color(palette.text),
+                    );
                 }
             });
     }
@@ -1894,9 +2218,8 @@ impl WhiteDnsGuiApp {
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
             .show(ctx, |ui| {
                 ui.label("File path:");
-                let resp = ui.add(
-                    egui::TextEdit::singleline(&mut self.io_path_input).desired_width(360.0),
-                );
+                let resp = ui
+                    .add(egui::TextEdit::singleline(&mut self.io_path_input).desired_width(360.0));
                 if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                     self.execute_io_dialog();
                 }

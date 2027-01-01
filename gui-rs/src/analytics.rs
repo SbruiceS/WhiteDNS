@@ -68,10 +68,13 @@ pub fn recompute_all(
     let components = connected_components(doc);
     let density = doc.density();
 
-    let (sum_deg, max_degree) = doc.nodes.iter().fold((0usize, 0usize), |(sum, max_d), node| {
-        let d = node.total_degree();
-        (sum + d, max_d.max(d))
-    });
+    let (sum_deg, max_degree) = doc
+        .nodes
+        .iter()
+        .fold((0usize, 0usize), |(sum, max_d), node| {
+            let d = node.total_degree();
+            (sum + d, max_d.max(d))
+        });
     let avg_degree = if n == 0 {
         0.0
     } else {
@@ -94,12 +97,7 @@ pub fn recompute_all(
 /// Weighted directed PageRank using `effective_weight.max(0.01)` with
 /// dangling-node mass redistribution. The returned vector sums to `1.0`
 /// for any non-empty graph.
-pub fn compute_pagerank(
-    doc: &GraphDocument,
-    damping: f64,
-    max_iters: usize,
-    tol: f64,
-) -> Vec<f64> {
+pub fn compute_pagerank(doc: &GraphDocument, damping: f64, max_iters: usize, tol: f64) -> Vec<f64> {
     let n = doc.nodes.len();
     if n == 0 {
         return Vec::new();
@@ -244,11 +242,7 @@ pub fn compute_hits(doc: &GraphDocument, max_iters: usize, tol: f64) -> (Vec<f64
 /// `resolution` (`gamma`), followed by super-node coarsening up to
 /// `max_passes`, deterministic community compaction to `0..k-1`, and exact
 /// Newman modularity `Q` (with `gamma = 1.0`).
-pub fn compute_louvain(
-    doc: &GraphDocument,
-    resolution: f64,
-    max_passes: usize,
-) -> (Vec<i32>, f64) {
+pub fn compute_louvain(doc: &GraphDocument, resolution: f64, max_passes: usize) -> (Vec<i32>, f64) {
     let n = doc.nodes.len();
     if n == 0 {
         return (Vec::new(), 0.0);
@@ -929,7 +923,8 @@ mod tests {
     fn pagerank_sums_to_one_with_dangling_and_weights() {
         let mut doc = GraphDocument::empty("pr");
         for i in 0..4 {
-            doc.nodes.push(make_node(i, "Domain", &format!("d{i}.test")));
+            doc.nodes
+                .push(make_node(i, "Domain", &format!("d{i}.test")));
         }
         // 0 -> 1 (heavy), 0 -> 2 (light), 1 -> 2, 3 is dangling sink
         doc.edges.push(make_edge(0, 1, "ResolvesTo", 5.0));
@@ -966,7 +961,8 @@ mod tests {
     fn two_clique_louvain_high_modularity() {
         let mut doc = GraphDocument::empty("two-cliques");
         for i in 0..8 {
-            doc.nodes.push(make_node(i, "Domain", &format!("n{i}.test")));
+            doc.nodes
+                .push(make_node(i, "Domain", &format!("n{i}.test")));
         }
         // Clique A: 0..4
         for i in 0..4 {
@@ -986,7 +982,11 @@ mod tests {
         let (comm, q) = compute_louvain(&doc, 1.0, 20);
         assert!(q > 0.3, "expected Q > 0.3 for two cliques, got {q}");
         let distinct: BTreeSet<i32> = comm.iter().copied().collect();
-        assert_eq!(distinct, BTreeSet::from([0, 1]), "communities should compact to 0..1");
+        assert_eq!(
+            distinct,
+            BTreeSet::from([0, 1]),
+            "communities should compact to 0..1"
+        );
         assert_eq!(comm[0], comm[1]);
         assert_eq!(comm[1], comm[2]);
         assert_eq!(comm[2], comm[3]);
@@ -1044,7 +1044,8 @@ mod tests {
     fn shortest_path_and_ego_subgraph_and_components() {
         let mut doc = GraphDocument::empty("bfs");
         for i in 0..6 {
-            doc.nodes.push(make_node(i, "Domain", &format!("n{i}.test")));
+            doc.nodes
+                .push(make_node(i, "Domain", &format!("n{i}.test")));
         }
         // Component 1: 0 - 1 - 2 - 3 and shortcut 0 - 4 - 3
         doc.edges.push(make_edge(0, 1, "A", 1.0));

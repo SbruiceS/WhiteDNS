@@ -26,9 +26,7 @@ import json
 import math
 import pathlib
 import statistics
-import sys
 from typing import Any
-
 
 # Asymptotic KS critical factors c(alpha) from emulation.md Section 6.1.
 KS_C_005 = 1.358
@@ -100,10 +98,7 @@ def wasserstein_1d_exact(xs: list[float], ys: list[float]) -> float:
     area = 0.0
 
     while i < nx or j < ny:
-        if i < nx and (j >= ny or sx[i] <= sy[j]):
-            t = sx[i]
-        else:
-            t = sy[j]
+        t = sx[i] if i < nx and (j >= ny or sx[i] <= sy[j]) else sy[j]
 
         if prev_t is not None and t > prev_t:
             fx = i / nx
@@ -134,10 +129,7 @@ def ks_two_sample(xs: list[float], ys: list[float]) -> dict[str, Any]:
     max_diff = 0.0
 
     while i < nx or j < ny:
-        if i < nx and (j >= ny or sx[i] <= sy[j]):
-            t = sx[i]
-        else:
-            t = sy[j]
+        t = sx[i] if i < nx and (j >= ny or sx[i] <= sy[j]) else sy[j]
 
         while i < nx and sx[i] == t:
             i += 1
@@ -163,7 +155,7 @@ def ks_two_sample(xs: list[float], ys: list[float]) -> dict[str, Any]:
 
 def _kl_bits(p: list[float], m: list[float]) -> float:
     total = 0.0
-    for pi, mi in zip(p, m):
+    for pi, mi in zip(p, m, strict=True):
         if pi > 0.0 and mi > 0.0:
             total += pi * math.log2(pi / mi)
     return total
@@ -177,7 +169,7 @@ def jensen_shannon_bits(p: list[float], q: list[float]) -> float:
         raise ValueError("Probability vectors must have positive total mass.")
     pn = [v / sp for v in p]
     qn = [v / sq for v in q]
-    m = [0.5 * (pi + qi) for pi, qi in zip(pn, qn)]
+    m = [0.5 * (pi + qi) for pi, qi in zip(pn, qn, strict=True)]
     jsd = 0.5 * _kl_bits(pn, m) + 0.5 * _kl_bits(qn, m)
     return max(0.0, min(1.0, jsd))
 
@@ -191,7 +183,7 @@ def rtt_histogram_jsd(xs: list[float], ys: list[float], bins: int | None = None)
 
     if bins is None:
         n_total = len(xs) + len(ys)
-        bins = max(5, min(50, int(round(math.sqrt(n_total)))))
+        bins = max(5, min(50, round(math.sqrt(n_total))))
     bins = max(1, int(bins))
 
     width = (hi - lo) / bins
@@ -339,9 +331,8 @@ def main(argv: list[str] | None = None) -> int:
     report = compare_twin(live_rtts, lab_rtts, live_qtypes, lab_qtypes, bins=args.bins)
     print(json.dumps(report, indent=2))
 
-    if args.fail_below is not None:
-        if VERDICT_ORDER[report["verdict"]] < VERDICT_ORDER[args.fail_below]:
-            return 1
+    if args.fail_below is not None and VERDICT_ORDER[report["verdict"]] < VERDICT_ORDER[args.fail_below]:
+        return 1
     return 0
 
 

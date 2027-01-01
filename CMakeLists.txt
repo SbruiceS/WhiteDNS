@@ -65,6 +65,7 @@ function(whitedns_apply_security_flags target)
   get_target_property(_target_type ${target} TYPE)
 
   if(MSVC)
+    target_compile_definitions(${target} PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
     if(WHITEDNS_WARNINGS)
       target_compile_options(${target} PRIVATE /W4)
       if(WHITEDNS_WERROR)

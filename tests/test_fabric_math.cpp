@@ -178,6 +178,13 @@ void test_ecmp_and_ucb_and_twin() {
     assert(sched.select_arm() == 2); // unprobed arm explored first
     sched.record_reward(2, 0.2);
     for (int i = 0; i < 20; ++i) sched.record_reward(1, 0.95);
+    // UCB1 explores under-sampled arm 2 (1 pull, mean 0.2 > arm 0 mean 0.1) over arm 1 (21 pulls).
+    assert(sched.select_arm() == 2);
+    // Once all arms are sampled equally, UCB1 exploits highest-reward arm 1.
+    for (int i = 0; i < 20; ++i) {
+        sched.record_reward(0, 0.1);
+        sched.record_reward(2, 0.2);
+    }
     assert(sched.select_arm() == 1);
 
     auto hi = digital_twin_fidelity({10, 11, 12}, {10, 11, 12}, {0.7, 0.2, 0.1}, {0.7, 0.2, 0.1}, 1.0);

@@ -801,8 +801,9 @@ impl CliRunner {
         if self.busy {
             return Err("A WhiteDNS command is already running.".to_string());
         }
-        let repo = detect_repo_root()
-            .ok_or_else(|| "Could not locate WhiteDNS repo root with labs/ directory.".to_string())?;
+        let repo = detect_repo_root().ok_or_else(|| {
+            "Could not locate WhiteDNS repo root with labs/ directory.".to_string()
+        })?;
         let script = repo.join("labs/fabric/scripts/clab-graph.py");
         if !script.is_file() {
             return Err(format!("Missing generator script: {}", script.display()));
@@ -933,8 +934,9 @@ impl CliRunner {
         if self.busy {
             return Err("A WhiteDNS command is already running.".to_string());
         }
-        let repo = detect_repo_root()
-            .ok_or_else(|| "Could not locate WhiteDNS repo root with labs/ directory.".to_string())?;
+        let repo = detect_repo_root().ok_or_else(|| {
+            "Could not locate WhiteDNS repo root with labs/ directory.".to_string()
+        })?;
 
         let (program, args, label): (PathBuf, Vec<String>, String) = match action {
             "policy_check" => {
@@ -1018,7 +1020,11 @@ impl CliRunner {
                     .ok_or_else(|| "Could not locate `whitedns` binary.".to_string())?;
                 (
                     bin,
-                    vec!["fabric-check".to_string(), "--format".to_string(), "json".to_string()],
+                    vec![
+                        "fabric-check".to_string(),
+                        "--format".to_string(),
+                        "json".to_string(),
+                    ],
                     "fabric-check --format json".to_string(),
                 )
             }
@@ -1143,7 +1149,10 @@ mod tests {
             "example.com\"test",
         ];
         for sample in bad {
-            assert!(!is_valid_domain(sample), "expected rejection for {sample:?}");
+            assert!(
+                !is_valid_domain(sample),
+                "expected rejection for {sample:?}"
+            );
         }
 
         let too_long_label = format!("{}.com", "a".repeat(64));
@@ -1208,12 +1217,24 @@ mod tests {
 
     #[test]
     fn rejects_tmp_whitedns_build_binary_fallback() {
-        assert!(is_rejected_tmp_binary(Path::new("/tmp/whitedns-build/whitedns")));
-        assert!(is_rejected_tmp_binary(Path::new("/tmp/whitedns-build/sub/bin")));
-        assert!(is_rejected_tmp_binary(Path::new("/var/tmp/whitedns-build/whitedns")));
-        assert!(!is_safe_env_binary(Path::new("/tmp/whitedns-build/whitedns")));
-        assert!(!is_safe_cache_binary(Path::new("/tmp/whitedns-build/whitedns")));
-        assert!(!is_rejected_tmp_binary(Path::new("/usr/local/bin/whitedns")));
+        assert!(is_rejected_tmp_binary(Path::new(
+            "/tmp/whitedns-build/whitedns"
+        )));
+        assert!(is_rejected_tmp_binary(Path::new(
+            "/tmp/whitedns-build/sub/bin"
+        )));
+        assert!(is_rejected_tmp_binary(Path::new(
+            "/var/tmp/whitedns-build/whitedns"
+        )));
+        assert!(!is_safe_env_binary(Path::new(
+            "/tmp/whitedns-build/whitedns"
+        )));
+        assert!(!is_safe_cache_binary(Path::new(
+            "/tmp/whitedns-build/whitedns"
+        )));
+        assert!(!is_rejected_tmp_binary(Path::new(
+            "/usr/local/bin/whitedns"
+        )));
     }
 
     #[test]

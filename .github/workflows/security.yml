@@ -45,7 +45,7 @@ jobs:
       - name: Run gitleaks
         run: |
           set -euo pipefail
-          ARGS=(--source . --redact --no-banner)
+          ARGS=(--source . --redact --no-banner --verbose)
           if [ -f .gitleaks.toml ]; then
             ARGS+=(--config .gitleaks.toml)
           fi
@@ -93,6 +93,7 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+      checks: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

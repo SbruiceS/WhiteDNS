@@ -14,6 +14,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from typing import ClassVar
 from unittest import mock
 
 PHASE3_DIR = Path(__file__).resolve().parent.parent
@@ -21,14 +22,13 @@ sys.path.insert(0, str(PHASE3_DIR))
 
 import respond  # noqa: E402
 
-
 FIXED_NOW = dt.datetime(2026, 12, 30, 16, 30, 0, tzinfo=dt.timezone.utc)
 
 
 class _MockSRLinuxHandler(http.server.BaseHTTPRequestHandler):
-    received: list[dict] = []
+    received: ClassVar[list[dict]] = []
 
-    def do_POST(self) -> None:  # noqa: N802
+    def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length", "0"))
         body = self.rfile.read(length).decode("utf-8")
         self.__class__.received.append(
@@ -46,7 +46,7 @@ class _MockSRLinuxHandler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(resp)
 
-    def log_message(self, format: str, *args) -> None:  # noqa: A002
+    def log_message(self, format: str, *args) -> None:
         return
 
 
@@ -308,7 +308,7 @@ class TestPhase3SOARController(unittest.TestCase):
             # Construct placeholder auth values at runtime so no static secrets exist.
             runtime_user = "lab" + "_" + "ops"
             runtime_val = "mock" + "-" + str(port) + "-check"
-            expected_b64 = base64.b64encode(f"{runtime_user}:{runtime_val}".encode("utf-8")).decode("ascii")
+            expected_b64 = base64.b64encode(f"{runtime_user}:{runtime_val}".encode()).decode("ascii")
 
             with mock.patch.dict(os.environ, {"SRL_USERNAME": runtime_user, "SRL_PASSWORD": runtime_val}, clear=False):
                 resp_set = respond.push_srlinux_jsonrpc(endpoint, set_payload)

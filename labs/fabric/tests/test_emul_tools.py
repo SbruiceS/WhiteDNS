@@ -13,7 +13,6 @@ import sys
 import tempfile
 import unittest
 
-
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 CHECK_TWIN_PATH = REPO_ROOT / "labs" / "fabric" / "scripts" / "check-twin.py"
 CHECK_ORACLE_PATH = REPO_ROOT / "labs" / "dns" / "scripts" / "check-oracle.py"
@@ -25,7 +24,7 @@ RFC5737_NETS = (
     ipaddress.ip_network("198.51.100.0/24"),
     ipaddress.ip_network("203.0.113.0/24"),
 )
-FABRIC_ALLOWED_NETS = RFC5737_NETS + (ipaddress.ip_network("10.52.0.0/16"),)
+FABRIC_ALLOWED_NETS = (*RFC5737_NETS, ipaddress.ip_network("10.52.0.0/16"))
 IPV4_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 FORBIDDEN_TOKENS = (
     "172.31.240.",

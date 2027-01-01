@@ -178,10 +178,7 @@ pub fn export_svg(
         .collect();
 
     let mut svg = String::with_capacity(4096 + doc.nodes.len() * 192 + doc.edges.len() * 160);
-    let _ = writeln!(
-        svg,
-        r#"<?xml version="1.0" encoding="UTF-8"?>"#
-    );
+    let _ = writeln!(svg, r#"<?xml version="1.0" encoding="UTF-8"?>"#);
     let _ = writeln!(
         svg,
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w:.0}" height="{h:.0}" viewBox="0 0 {w:.1} {h:.1}" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">"#,
@@ -237,7 +234,10 @@ pub fn export_svg(
     }
 
     // Edges layer
-    let _ = writeln!(svg, r#"  <g id="edges" fill="none" stroke-linecap="round">"#);
+    let _ = writeln!(
+        svg,
+        r#"  <g id="edges" fill="none" stroke-linecap="round">"#
+    );
     let mut pair_seen: BTreeMap<(usize, usize), usize> = BTreeMap::new();
     for e in &doc.edges {
         if !is_vis(e.src) || !is_vis(e.dst) {
@@ -511,7 +511,9 @@ mod tests {
         assert!(svg.contains("<defs>"));
         assert!(svg.contains("<marker id=\"whitedns-arrow\""));
         assert!(svg.contains("a&lt;b&gt;&amp;&quot;c&quot;"));
-        assert!(svg.contains("Test &lt;Graph&gt; &amp; &quot;Demo&quot; · 2 nodes · 2 edges · Q=0.425"));
+        assert!(
+            svg.contains("Test &lt;Graph&gt; &amp; &quot;Demo&quot; · 2 nodes · 2 edges · Q=0.425")
+        );
         assert!(svg.contains("font-size=\"11.5\""));
         assert!(svg.contains("font-size=\"11\""));
         // Two curved quadratic paths for parallel edges.

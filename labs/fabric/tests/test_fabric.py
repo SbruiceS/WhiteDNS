@@ -8,7 +8,6 @@ import re
 import subprocess
 import unittest
 
-
 LAB_DIR = pathlib.Path(__file__).resolve().parent.parent
 CLAB_FILE = LAB_DIR / "fabric.clab.yml"
 SRL_DIR = LAB_DIR / "configs" / "srlinux"

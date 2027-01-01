@@ -28,7 +28,6 @@ import json
 import pathlib
 from typing import Any
 
-
 DEFAULT_EDNS_LIMIT = 1232
 DEFAULT_GOOD_ZONE = "good.whitedns.lab"
 DEFAULT_BROKEN_ZONE = "broken.whitedns.lab"

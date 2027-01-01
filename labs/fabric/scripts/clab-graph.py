@@ -554,7 +554,7 @@ class GraphBuilder:
 
             # Connect live SR Linux / border nodes to peer routers in same lab
             keys = [f"live:{lab_name}/{str(c.get('name','node')).replace(f'clab-{lab_name}-','').replace(f'wdlab-{lab_name}-','')}" for c in items]
-            hubs = [k for k in keys if k in self.node_by_key and self.nodes[self.node_by_key[k]]["node_type"] == "SrLinux" or "border" in k or "vpp" in k or "router-001" in k]
+            hubs = [k for k in keys if (k in self.node_by_key and self.nodes[self.node_by_key[k]]["node_type"] == "SrLinux") or "border" in k or "vpp" in k or "router-001" in k]
             if hubs:
                 hub = hubs[0]
                 for k in keys:
