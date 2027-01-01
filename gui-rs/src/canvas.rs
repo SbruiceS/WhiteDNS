@@ -318,7 +318,7 @@ pub fn show_graph_canvas(
         let ep = p1 - unit * (r1 + 3.0);
 
         let on_path = path_pairs.contains(&(src.min(dst), src.max(dst)));
-        let is_focused = focus_id.map_or(false, |f| src == f || dst == f);
+        let is_focused = focus_id.is_some_and(|f| src == f || dst == f);
         let dimmed = focus_id.is_some() && !is_focused && !on_path;
 
         let color = if on_path {
@@ -446,7 +446,7 @@ pub fn show_graph_canvas(
                 sp,
                 r + 3.0,
                 Stroke::new(
-                    1.5,
+                    1.5_f32,
                     Color32::from_rgba_unmultiplied(
                         palette.risk.r(),
                         palette.risk.g(),
@@ -465,7 +465,7 @@ pub fn show_graph_canvas(
             } else {
                 palette.accent
             };
-            painter.circle_stroke(sp, r + 5.5, Stroke::new(2.2, ring_col));
+            painter.circle_stroke(sp, r + 5.5, Stroke::new(2.2_f32, ring_col));
         }
 
         let border_col = Color32::from_rgba_unmultiplied(
@@ -474,7 +474,7 @@ pub fn show_graph_canvas(
             palette.panel_bg.b(),
             (235.0 * alpha) as u8,
         );
-        let border_stroke = Stroke::new(if n.benign_hub { 2.0 } else { 1.3 }, border_col);
+        let border_stroke = Stroke::new(if n.benign_hub { 2.0_f32 } else { 1.3_f32 }, border_col);
 
         // Soft drop shadow for clean figure-ground separation
         let shadow = Color32::from_rgba_unmultiplied(
@@ -594,7 +594,7 @@ pub fn show_graph_canvas(
     painter.rect_stroke(
         hud_rect,
         Rounding::same(4.0),
-        Stroke::new(1.0, palette.border),
+        Stroke::new(1.0_f32, palette.border),
     );
     painter.galley(hud_pos, hud_galley, palette.muted);
 

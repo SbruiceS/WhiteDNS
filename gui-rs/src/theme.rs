@@ -169,21 +169,21 @@ impl Palette {
         v.window_rounding = Rounding::same(6.0);
         v.menu_rounding = Rounding::same(5.0);
         v.widgets.noninteractive.bg_fill = self.panel_bg;
-        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, self.border);
-        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, self.text);
+        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, self.border);
+        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, self.text);
         v.widgets.inactive.bg_fill = self.raised_bg;
-        v.widgets.inactive.bg_stroke = Stroke::new(1.0, self.border);
-        v.widgets.inactive.fg_stroke = Stroke::new(1.0, self.text);
+        v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, self.border);
+        v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, self.text);
         v.widgets.inactive.rounding = Rounding::same(4.0);
         v.widgets.hovered.bg_fill = self.accent_soft;
-        v.widgets.hovered.bg_stroke = Stroke::new(1.0, self.accent);
-        v.widgets.hovered.fg_stroke = Stroke::new(1.0, self.text);
+        v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, self.accent);
+        v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, self.text);
         v.widgets.hovered.rounding = Rounding::same(4.0);
         v.widgets.active.bg_fill = self.accent;
-        v.widgets.active.fg_stroke = Stroke::new(1.0, Color32::WHITE);
+        v.widgets.active.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
         v.widgets.active.rounding = Rounding::same(4.0);
         v.selection.bg_fill = self.accent_soft;
-        v.selection.stroke = Stroke::new(1.0, self.accent);
+        v.selection.stroke = Stroke::new(1.0_f32, self.accent);
         ctx.set_visuals(v);
     }
 }

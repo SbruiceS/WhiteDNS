@@ -635,7 +635,7 @@ impl WhiteDnsGuiApp {
                 egui::Frame::none()
                     .fill(palette.panel_bg)
                     .inner_margin(egui::Margin::symmetric(12.0, 6.0))
-                    .stroke(Stroke::new(1.0, palette.border)),
+                    .stroke(Stroke::new(1.0_f32, palette.border)),
             )
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
@@ -788,7 +788,7 @@ impl WhiteDnsGuiApp {
                 egui::Frame::none()
                     .fill(palette.panel_bg)
                     .inner_margin(egui::Margin::symmetric(12.0, 3.0))
-                    .stroke(Stroke::new(1.0, palette.border)),
+                    .stroke(Stroke::new(1.0_f32, palette.border)),
             )
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
@@ -842,7 +842,7 @@ impl WhiteDnsGuiApp {
                 egui::Frame::none()
                     .fill(palette.panel_bg)
                     .inner_margin(egui::Margin::same(10.0))
-                    .stroke(Stroke::new(1.0, palette.border)),
+                    .stroke(Stroke::new(1.0_f32, palette.border)),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
@@ -1092,7 +1092,7 @@ impl WhiteDnsGuiApp {
                 egui::Frame::none()
                     .fill(palette.panel_bg)
                     .inner_margin(egui::Margin::same(10.0))
-                    .stroke(Stroke::new(1.0, palette.border)),
+                    .stroke(Stroke::new(1.0_f32, palette.border)),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
@@ -1907,7 +1907,7 @@ impl WhiteDnsGuiApp {
                 egui::Frame::none()
                     .fill(palette.panel_bg)
                     .inner_margin(egui::Margin::same(8.0))
-                    .stroke(Stroke::new(1.0, palette.border)),
+                    .stroke(Stroke::new(1.0_f32, palette.border)),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {

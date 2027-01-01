@@ -302,7 +302,7 @@ pub fn compute_louvain(doc: &GraphDocument, resolution: f64, max_passes: usize) 
 
         // Phase 1: deterministic local modularity moves.
         let mut moved_any = false;
-        let max_local_iters = cur_n.max(1).min(64) * 2;
+        let max_local_iters = cur_n.clamp(1, 64) * 2;
         for _ in 0..max_local_iters {
             let mut moved_this_iter = false;
             for i in 0..cur_n {

@@ -20,3 +20,14 @@ regexes = [
   '''<username>''',
   '''<password>''',
 ]
+
+[[allowlists]]
+description = "Non-secret YAML key pattern in .clang-tidy and public DNS TXT domain-verification strings in archived workpapers"
+paths = [
+  '''^\.clang-tidy$''',
+  '''^workpapers/microsoft\.com\.json$''',
+]
+regexes = [
+  '''d365mktkey=''',
+  '''- key: ''',
+]

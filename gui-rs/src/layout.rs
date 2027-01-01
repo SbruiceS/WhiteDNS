@@ -468,8 +468,8 @@ fn layout_hierarchical_dns(doc: &GraphDocument) -> Vec<Pos2> {
         }
         placed_any_layer = true;
 
-        let subcols = (col.len() + MAX_ROWS_PER_SUBCOL - 1) / MAX_ROWS_PER_SUBCOL;
-        let rows_per_subcol = (col.len() + subcols - 1) / subcols;
+        let subcols = col.len().div_ceil(MAX_ROWS_PER_SUBCOL);
+        let rows_per_subcol = col.len().div_ceil(subcols);
 
         for sc in 0..subcols {
             let start = sc * rows_per_subcol;
@@ -535,11 +535,11 @@ fn layout_radial_hub(doc: &GraphDocument) -> Vec<Pos2> {
     let mut ring1 = Vec::new();
     let mut ring2 = Vec::new();
     let mut outer = Vec::new();
-    for i in 0..n {
+    for (i, d) in dist.iter().enumerate() {
         if i == hub {
             continue;
         }
-        match dist[i] {
+        match d {
             Some(1) => ring1.push(i),
             Some(2) => ring2.push(i),
             _ => outer.push(i),
@@ -695,7 +695,7 @@ fn layout_community_grid(doc: &GraphDocument) -> Vec<Pos2> {
 
     let num_clusters = clusters.len();
     let cols = (num_clusters as f32).sqrt().ceil() as usize;
-    let rows = (num_clusters + cols - 1) / cols;
+    let rows = num_clusters.div_ceil(cols);
 
     let mut col_widths = vec![0.0_f32; cols];
     let mut row_heights = vec![0.0_f32; rows];
