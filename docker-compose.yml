@@ -83,7 +83,7 @@ services:
 
   # 3. Authoritative lab DNS (BIND 9) serving RFC 5737 test zone whitedns.lab
   auth-dns:
-    image: ${BIND9_IMAGE:-internetsystemsconsortium/bind9:9.20}  # pin @sha256:<digest> via Dependabot/CI
+    image: ${BIND9_IMAGE:-internetsystemsconsortium/bind9:9.21}  # pin @sha256:<digest> via Dependabot/CI
     pull_policy: missing
     container_name: wd-auth-dns
     hostname: wd-auth-dns
