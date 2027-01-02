@@ -59,7 +59,7 @@ services:
   # SR Linux requires privileged mode and root startup to initialize its NOS
   # dataplane/netns inside the isolated 172.31.251.0/24 lab network.
   srlinux:
-    image: ${SRLINUX_IMAGE:-ghcr.io/nokia/srlinux:25.3.3}  # pin @sha256:<digest> via Dependabot/CI
+    image: ${SRLINUX_IMAGE:-ghcr.io/nokia/srlinux:26.7.2-519}  # pin @sha256:<digest> via Dependabot/CI
     pull_policy: missing
     container_name: wd-srlinux
     hostname: wd-srlinux
