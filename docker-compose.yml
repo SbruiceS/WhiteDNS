@@ -30,7 +30,7 @@ services:
   # and wire veth pairs on isolated 172.31.250-254.0/24 networks; do not expose
   # this container on untrusted hosts. Repo labs are mounted read-only.
   containerlab:
-    image: ${CLAB_IMAGE:-ghcr.io/srl-labs/clab:0.79.0}  # pin @sha256:<digest> via Dependabot/CI
+    image: ${CLAB_IMAGE:-ghcr.io/srl-labs/clab:0.84.0}  # pin @sha256:<digest> via Dependabot/CI
     pull_policy: missing
     container_name: wd-containerlab
     hostname: wd-containerlab
