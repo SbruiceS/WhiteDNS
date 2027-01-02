@@ -25,10 +25,19 @@ allow = [
     "Unicode-3.0",
     "Unicode-DFS-2016",
     "OpenSSL",
+    "OFL-1.1",
     "CC0-1.0",
     "BSL-1.0",
 ]
 confidence-threshold = 0.8
+unused-allowed-license = "allow"
+
+[licenses.private]
+ignore = true
+
+[[licenses.exceptions]]
+crate = "epaint_default_fonts"
+allow = ["LicenseRef-UFL-1.0"]
 
 [bans]
 multiple-versions = "warn"

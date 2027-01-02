@@ -5,6 +5,7 @@ edition = "2021"
 authors = ["Cosinfotech Solutions <sbruicesingh@haclon.in>"]
 description = "Interactive native Rust Graph Intelligence workbench for WhiteDNS"
 license-file = "../LICENSE"
+publish = false
 
 [[bin]]
 name = "whitedns-gui"
